@@ -12,6 +12,8 @@ import {
   type Winner,
 } from "../core/snapshot-diff";
 import { pushTo } from "../core/util";
+import { wantsRedraw } from "../live";
+import { isAgent } from "./agent";
 import type { DeadResult, DiffResult, FlipFinding, RuleRef } from "./commands";
 import type { FixReport } from "./fix";
 import type { SourceLocation } from "./sources";
@@ -185,11 +187,25 @@ function sarif(findings: Finding[]): string {
   );
 }
 
+// invariant: the one read of the environment for output, for NO_COLOR,
+// TERM and the coding agent's variables.
+const env = process.env;
+const agent = isAgent(env);
+
 let plain = false;
+// A coding agent reads escape codes as noise, so it gets plain text.
 const color = (code: number) => (s: string) =>
-  !plain && process.stdout.isTTY && !process.env.NO_COLOR
+  !plain && process.stdout.isTTY && !env.NO_COLOR && !agent
     ? `\x1b[${code}m${s}\x1b[0m`
     : s;
+
+// Only on a terminal a person reads do escape codes go to stderr, as the
+// one that erases the ^C a terminal echoes.
+export const stderrRedraws: boolean = wantsRedraw(
+  process.stderr.isTTY === true,
+  env,
+  agent,
+);
 
 /** Runs a formatter without color, for files. */
 export function uncolored<T>(fn: () => T): T {
@@ -550,7 +566,7 @@ export function formatSnapshotDiff(
       ),
     );
     // One line per detachment (property, tokens before -> after), folded
-    // and grouped as style changes are.
+    // and grouped as style changes are, so the two read alike.
     const groups = new Map<
       string,
       {

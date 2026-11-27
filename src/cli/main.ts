@@ -3,6 +3,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
 import { version } from "../../package.json";
 import { messageOf } from "../core/util";
+import { fitWidth, MEASURE } from "../terminal";
 import { baseStylesheets, headStylesheets } from "./baseline";
 import { bisectCommand } from "./bisect";
 import {
@@ -47,74 +48,50 @@ import {
 } from "./report";
 import type { Sheet } from "./sources";
 
+// One line per entry: fitWidth wraps it to 80 columns, or a narrower
+// terminal's width, with each description under its column.
 const HELP = `crassus ${version}: CSS cascade regression testing
 
-Usage:
-  crassus dead [file.css...]     declarations that can never win (proof)
-  crassus dead --fix             delete them (in the CSS, or in its sources)
-  crassus diff [--base <ref>]    cascade flips since a git ref (heuristic)
-  crassus diff <base.css> <head.css>
-  crassus capture <outDir>       computed styles of every fixture page
-  crassus capture --base <ref> <outDir>
-  crassus capture --css <file> <outDir>
-  crassus snapshot-diff <baseDir> <headDir>
-                                 compare two captures (ground truth)
-  crassus compare [--base <ref>] today's fixtures with the library
-                                 stylesheet at a ref and now, diffed page
-                                 by page; no snapshots kept (ground truth)
-  crassus compare <base.css> <head.css>
-  crassus bisect <from>..<to>    the commits in a range that changed computed
-                                 styles on today's fixtures (ground truth)
-  crassus usage                  declarations that match but never win on
-                                 the fixtures (evidence)
-  crassus coverage               mutation coverage: which declarations decide
-                                 a value the fixtures render (evidence)
-  crassus doctor                 check Chrome, the machine and the config
-                                 before a long browser run
-  crassus tokens --tokens cds-   which design tokens drive which properties
-                                 on the fixtures; unused tokens; hard-coded
-                                 colors (evidence)
-  crassus explain <id>           one change card from a report, as Markdown
-                                 (or --format json)
-  crassus repro <id>             a standalone page that shows the card's
-                                 element under each side's rules
-  crassus verify <id>            whether the card's elements match base
-                                 again with the stylesheet now
-  crassus reduce <id>            the fewest declaration edits of the change
-                                 that still give the card's element its
-                                 head value (delta debugging)
-  crassus approve <id...>        record cards as intended changes in
-                                 crassus.approved.json: compare and bisect
-                                 then fail only on visible cards it lacks
+Usage: crassus <command> [options]
 
-Stylesheets come from the files given, or from crassus.config.ts: \`css\`
-(with an optional \`build\` command) or a \`compile(root)\` hook. Source maps
-attribute findings to their sources. Fixture pages for capture and usage come
-from its \`browser\` block.
+Commands:
+  dead [file.css...]        declarations that can never win (proof)
+  dead --fix                delete them (in the CSS, or in its sources)
+  diff [--base <ref>]       cascade flips since a git ref (heuristic)
+  diff <base.css> <head.css>
+  capture <outDir>          computed styles of every fixture page
+  capture --base <ref> <outDir>
+  capture --css <file> <outDir>
+  snapshot-diff <baseDir> <headDir>
+                            compare two captures (ground truth)
+  compare [--base <ref>]    today's fixtures with the library stylesheet at a ref and now, diffed page by page; no snapshots kept (ground truth)
+  compare <base.css> <head.css>
+  bisect <from>..<to>       the commits in a range that changed computed styles on today's fixtures (ground truth)
+  usage                     declarations that match but never win on the fixtures (evidence)
+  coverage                  mutation coverage: which declarations decide a value the fixtures render (evidence)
+  doctor                    check Chrome, the machine and the config before a long browser run
+  tokens --tokens cds-      which design tokens drive which properties on the fixtures; unused tokens; hard-coded colors (evidence)
+  explain <id>              one change card from a report, as Markdown (or --format json)
+  repro <id>                a standalone page that shows the card's element under each side's rules
+  verify <id>               whether the card's elements match base again with the stylesheet now
+  reduce <id>               the fewest declaration edits of the change that still give the card's element its head value (delta debugging)
+  approve <id...>           record cards as intended changes in crassus.approved.json: compare and bisect then fail only on visible cards it lacks
+
+Stylesheets come from the files given, or from crassus.config.ts: \`css\` (with an optional \`build\` command) or a \`compile(root)\` hook. Source maps attribute findings to their sources. Fixture pages for capture and usage come from its \`browser\` block.
 
 Options:
-  --base <ref>       git ref to diff against (default: HEAD); built in a
-                     temporary worktree and cached by commit, or, with the
-                     config's \`inputs\`, from just those paths and cached
-                     by their contents
+  --base <ref>       git ref to diff against (default: HEAD); built in a temporary worktree and cached by commit, or, with the config's \`inputs\`, from just those paths and cached by their contents
   --entry <name>     only this stylesheet (repeatable)
-  --format <format>  human (default), json, github, sarif; compare and
-                     bisect: human, json, markdown or sarif (change cards)
-  --json             same as --format json
+  --format <format>  human (default), json, github, sarif; compare and bisect: human, json, markdown or sarif (change cards)
+  --json             same as --format json; a usage error is JSON too
   --config <file>    config file (default: crassus.config.{ts,js,mjs})
-  --fix              dead: delete dead declarations. CSS without a source
-                     map is edited in place; with one, a source declaration
-                     goes when everything it produces is dead. Checked by
-                     re-analyzing; undone if more than that changed.
+  --fix              dead: delete dead declarations. CSS without a source map is edited in place; with one, a source declaration goes when everything it produces is dead. Checked by re-analyzing; undone if more than that changed.
   --dry-run          with --fix: print the edits as a patch, write nothing
   --no-cache         rebuild the base
   --verbose          show every rule in review sections
-  --summary <file>   dead, diff, snapshot-diff, compare, bisect: also append
-                     the human report to this file ($GITHUB_STEP_SUMMARY),
-                     whatever --format
+  --summary <file>   dead, diff, snapshot-diff, compare, bisect: also append the human report to this file ($GITHUB_STEP_SUMMARY), whatever --format
 
-Browser options (capture, compare, bisect, usage), which override the
-config's \`browser\`:
+Browser options (capture, compare, bisect, usage), which override the config's \`browser\`:
   --only <text>      only fixtures whose name contains this
   --themes <a,b>     themes to load each page in
   --viewport <WxH>   viewport (repeatable)
@@ -122,40 +99,22 @@ config's \`browser\`:
   --engine <name>    chrome (default) or webkit
   --matcher <name>   usage: dom (default, any engine) or cdp (Chrome)
   --concurrency <n>  tabs in parallel (default: half the cores, at most 4)
-  --css <file>       capture: serve this CSS in place of the stylesheet that
-                     contains \`browser.sheetMarker\`
-  --explain          compare, bisect: the rule that won each changed property,
-                     on each side, for the example elements (Chrome)
-  --visual           compare, bisect: screenshot each changed element on both
-                     sides and count those whose pixels differ (Chrome)
-  --group-by <how>   bisect: segments of consecutive commits of one
-                     conventional type (type, default) or one per commit
-  --no-split         bisect: report segments with visible changes as they
-                     are, instead of halving them down to the commits
-  --confirm          diff: render each cascade flip in Chrome (a fixture
-                     page with an element both rules match, or one built
-                     for it) and fail only on those whose value changes;
-                     drop combinations no fixture renders
-  --no-scope         compare, bisect: load every page and read every element,
-                     instead of only what the changed rules can reach
-  --tokens <prefix>  compare, bisect: trace which properties follow design
-                     tokens (custom properties with this prefix: cds- for
-                     --cds-*), and fail where one stops following them;
-                     tokens: the prefix to report on (default: the config's
-                     browser.tokens)
-  --property <name>  reduce: the property to reproduce (default: the card's
-                     most frequent change)
-  --report <dir>     compare, bisect: write change cards (report.json,
-                     index.html, report.md, crops) to this directory, with
-                     --explain and --visual; explain, repro, verify: read it
-                     (default ${DEFAULT_DIR})
+  --css <file>       capture: serve this CSS in place of the stylesheet that contains \`browser.sheetMarker\`
+  --explain          compare, bisect: the rule that won each changed property, on each side, for the example elements (Chrome)
+  --visual           compare, bisect: screenshot each changed element on both sides and count those whose pixels differ (Chrome)
+  --group-by <how>   bisect: segments of consecutive commits of one conventional type (type, default) or one per commit
+  --no-split         bisect: report segments with visible changes as they are, instead of halving them down to the commits
+  --confirm          diff: render each cascade flip in Chrome (a fixture page with an element both rules match, or one built for it) and fail only on those whose value changes; drop combinations no fixture renders
+  --no-scope         compare, bisect: load every page and read every element, instead of only what the changed rules can reach
+  --tokens <prefix>  compare, bisect: trace which properties follow design tokens (custom properties with this prefix: cds- for --cds-*), and fail where one stops following them; tokens: the prefix to report on (default: the config's browser.tokens)
+  --property <name>  reduce: the property to reproduce (default: the card's most frequent change)
+  --report <dir>     compare, bisect: write change cards (report.json, index.html, report.md, crops) to this directory, with --explain and --visual; explain, repro, verify: read it (default ${DEFAULT_DIR})
   --url <base>       use a running server instead of building and serving
   --out <dir>        usage: output directory (default .crassus/usage)
   -h, --help         show this help
   -v, --version      show the version
 
-Exit codes: 0 clean, 1 findings (snapshot-diff: any difference; capture: a
-page never matched readySelector), 2 usage error. usage always exits 0.`;
+Exit codes: 0 clean, 1 findings (snapshot-diff: any difference; capture: a page never matched readySelector), 2 usage error. usage always exits 0.`;
 
 const SYSTEM_ERROR_RE = /^E[A-Z]+$/;
 
@@ -166,13 +125,26 @@ export interface Io {
   cwd: string;
   out: (text: string) => void;
   err: (text: string) => void;
+  /** The terminal's width, when stdout is one: help wraps to it. */
+  columns?: number;
 }
 
 const defaultIo: Io = {
   cwd: process.cwd(),
   out: (t) => process.stdout.write(`${t}\n`),
   err: (t) => process.stderr.write(`${t}\n`),
+  ...(process.stdout.isTTY === true && { columns: process.stdout.columns }),
 };
+
+// Read from the raw arguments, since an error can come before they parse.
+function wantsJson(argv: readonly string[]): boolean {
+  for (const [i, arg] of argv.entries()) {
+    if (arg === "--") return false;
+    if (arg === "--json" || arg === "--format=json") return true;
+    if (arg === "--format" && argv[i + 1] === "json") return true;
+  }
+  return false;
+}
 
 export async function main(
   argv: string[],
@@ -196,9 +168,32 @@ export async function main(
     // A system error (ENOSPC, EACCES) is about the machine, not crassus.
     const system = code !== undefined && SYSTEM_ERROR_RE.test(code);
     const where = system && path && !message.includes(path) ? ` (${path})` : "";
-    io.err(
-      `crassus: ${expected || system ? message + where : ((e instanceof Error ? e.stack : undefined) ?? message)}`,
-    );
+    const stack = (e instanceof Error ? e.stack : undefined) ?? message;
+    if (wantsJson(argv)) {
+      const kind =
+        e instanceof FixCheckError
+          ? "fix-check"
+          : expected
+            ? "usage"
+            : system
+              ? "system"
+              : "internal";
+      io.out(
+        JSON.stringify(
+          {
+            schema: 1,
+            ok: false,
+            error: { kind, message: message + where },
+          },
+          null,
+          2,
+        ),
+      );
+      // A crash still shows its trace to whoever reads stderr.
+      if (kind === "internal") io.err(`crassus: ${stack}`);
+      return 2;
+    }
+    io.err(`crassus: ${expected || system ? message + where : stack}`);
     return 2;
   }
 }
@@ -310,8 +305,10 @@ async function run(argv: string[], io: Io): Promise<number> {
     return 0;
   }
   const [command, ...files] = positionals;
+  if (!command && !values.help && wantsJson(argv))
+    throw new UsageError("no command, as crassus dead (run crassus --help)");
   if (values.help || !command) {
-    io.out(HELP);
+    io.out(fitWidth(HELP, Math.min(MEASURE, io.columns || MEASURE)));
     return values.help ? 0 : 2;
   }
   const format = values.json ? "json" : (values.format ?? "human");
@@ -322,7 +319,7 @@ async function run(argv: string[], io: Io): Promise<number> {
     throw new UsageError(
       `unknown format ${format} (one of ${(cardCommand ? COMPARE_FORMATS : FORMATS).join(", ")})`,
     );
-  // Checked above: what dead and diff take.
+  // invariant: the format was checked above, so dead and diff take it.
   const coreFormat = isOneOf(FORMATS, format) ? format : "human";
   if (
     values.report !== undefined &&

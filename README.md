@@ -144,7 +144,11 @@ Exit codes: `0` clean, `1` findings
 for `compare` and `bisect`, a visible change, or with
 `crassus.approved.json` one it doesn't approve; for `capture`, `compare`
 and `bisect`, a page that never matched `readySelector`, unless
-`browser.allowNotReady` lists its fixture), `2` usage or build error.
+`browser.allowNotReady` lists its fixture), `2` usage or build error,
+`130` stopped by Ctrl-C (`143` by `SIGTERM`).
+With `--json`, an error prints as JSON on
+stdout:
+`{ "schema": 1, "ok": false, "error": { "kind": "usage", "message": "…" } }`.
 Review sections, like order-tie flips from moved rules,
 never fail a run, and `usage` always exits `0`:
 its findings are evidence, bounded by the fixtures.
