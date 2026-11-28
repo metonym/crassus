@@ -14,11 +14,11 @@ import {
 import { pushTo } from "../core/util";
 import { wantsRedraw } from "../live";
 import { isAgent } from "../terminal";
+import type { FORMATS } from "./args";
 import type { DeadResult, DiffResult, FlipFinding, RuleRef } from "./commands";
 import type { FixReport } from "./fix";
 import type { SourceLocation } from "./sources";
 
-export const FORMATS = ["human", "json", "github", "sarif"] as const;
 type Format = (typeof FORMATS)[number];
 
 /** Bumped on breaking changes to `--json` output. */

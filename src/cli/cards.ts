@@ -17,15 +17,10 @@ import {
   loc,
   type Report,
 } from "../core/cards";
+import { DEFAULT_DIR } from "./args";
 
 /** Crops for `card` elements, by run (`commit`, `""` for compare) and page. */
 type RunCrops = Map<string, Crops>;
-
-/**
- * Where `--report` defaults to, and `explain`, `repro`, `verify` and
- * `approve` look.
- */
-export const DEFAULT_DIR = ".crassus/report";
 
 /** Intended changes, at the project root. */
 export const APPROVED_FILE = "crassus.approved.json";

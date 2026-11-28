@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { approve, type Card, emptyApprovals, type Report } from "../core/cards";
 import type { Config } from "../core/config";
 import { serializeUnit } from "../core/reduce";
+import { DEFAULT_DIR } from "./args";
 import {
   type BrowserFlags,
   comparer,
@@ -15,7 +16,7 @@ import {
   pick,
   settings,
 } from "./browser";
-import { APPROVED_FILE, DEFAULT_DIR, formatCard, readApprovals } from "./cards";
+import { APPROVED_FILE, formatCard, readApprovals } from "./cards";
 import type { Io } from "./main";
 import { shownPath, stylesheets, UsageError } from "./project";
 import { seconds } from "./report";

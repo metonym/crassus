@@ -19,6 +19,7 @@ import {
 } from "../core/cards";
 import type { BrowserConfig, Config } from "../core/config";
 import { changedRules, nothingChanged } from "../core/impact";
+import type { COMPARE_FORMATS } from "./args";
 import { atRef, baseStylesheets, cacheDir, headStylesheets } from "./baseline";
 import {
   attachSources,
@@ -698,7 +699,6 @@ export async function compareCommand(opts: {
   return fails(result, report, approvals) || late ? 1 : 0;
 }
 
-export const COMPARE_FORMATS = ["human", "json", "markdown", "sarif"] as const;
 export type CompareFormat = (typeof COMPARE_FORMATS)[number];
 
 /** Cards come with `--report`, Markdown and SARIF: they need the winners. */

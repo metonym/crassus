@@ -3,50 +3,22 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
 import { version } from "../../package.json";
 import { messageOf } from "../core/util";
-import { fitWidth, MEASURE } from "../terminal";
-import { baseStylesheets, headStylesheets } from "./baseline";
-import { bisectCommand } from "./bisect";
 import {
-  type BrowserFlags,
-  captureCommand,
   COMPARE_FORMATS,
-  compareCommand,
-  confirmDiff,
-  snapshotDiffCommand,
-  tokensCommand,
-  usageCommand,
-} from "./browser";
-import {
-  approveCommand,
-  explainCommand,
-  reduceCommand,
-  reproCommand,
-  verifyCommand,
-} from "./card-commands";
-import { DEFAULT_DIR } from "./cards";
-import { runDead, runDiff } from "./commands";
-import { fix, FixCheckError } from "./fix";
-import {
-  filesAsSheets,
-  fixStylesheets,
-  isOneOf,
-  loadConfig,
-  nearest,
-  stylesheets,
-  UsageError,
-} from "./project";
-import {
-  appendSummary,
-  formatDead,
-  formatDiff,
-  formatFix,
+  DEFAULT_DIR,
+  FixCheckError,
   FORMATS,
-  refLabel,
-  seconds,
-  type Summary,
-  uncolored,
-} from "./report";
+  isOneOf,
+  nearest,
+  UsageError,
+} from "./args";
+import type { BrowserFlags } from "./browser";
+import type { Summary } from "./report";
 import type { Sheet } from "./sources";
+
+// Only args.ts loads before the flags are read and checked: the help adds
+// the terminal module, and each command imports its own modules once it's
+// chosen, so --help, --version and a usage error stay fast.
 
 // One line per entry: fitWidth wraps it to 80 columns, or a narrower
 // terminal's width, with each description under its column.
@@ -146,12 +118,15 @@ function wantsJson(argv: readonly string[]): boolean {
   return false;
 }
 
+// `start` runs once the flags are checked, before a command does any
+// work, so the CLI sets up Ctrl-C there, and a usage error never loads it.
 export async function main(
   argv: string[],
   io: Io = defaultIo,
+  start?: () => Promise<void>,
 ): Promise<number> {
   try {
-    return await run(argv, io);
+    return await run(argv, io, start);
   } catch (e) {
     const field = (name: string): string | undefined => {
       const value: unknown =
@@ -287,7 +262,16 @@ function parse(argv: string[]) {
   }
 }
 
-async function run(argv: string[], io: Io): Promise<number> {
+// dead, diff and snapshot-diff ignore --group-by, --no-split and
+// --no-scope, rather than refuse them, since they're dispatched before
+// those flags are checked.
+const IGNORE_LATER_FLAGS = new Set(["dead", "diff", "snapshot-diff"]);
+
+async function run(
+  argv: string[],
+  io: Io,
+  start?: () => Promise<void>,
+): Promise<number> {
   const { values, positionals } = parse(argv);
   const flags: BrowserFlags = {
     only: values.only,
@@ -308,6 +292,7 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (!command && !values.help && wantsJson(argv))
     throw new UsageError("no command, as crassus dead (run crassus --help)");
   if (values.help || !command) {
+    const { fitWidth, MEASURE } = await import("../terminal");
     io.out(fitWidth(HELP, Math.min(MEASURE, io.columns || MEASURE)));
     return values.help ? 0 : 2;
   }
@@ -337,8 +322,14 @@ async function run(argv: string[], io: Io): Promise<number> {
     throw new UsageError("--dry-run goes with --fix");
   const summaryFile = values.summary;
   const summary: Summary | undefined = summaryFile
-    ? (title, report) =>
-        appendSummary(resolve(cwd, summaryFile), title, uncolored(report))
+    ? async (title, report) => {
+        const { appendSummary, uncolored } = await import("./report");
+        await appendSummary(
+          resolve(cwd, summaryFile),
+          title,
+          uncolored(report),
+        );
+      }
     : undefined;
   if (summary && (values.fix || command === "capture" || command === "usage"))
     throw new UsageError(
@@ -358,8 +349,28 @@ async function run(argv: string[], io: Io): Promise<number> {
         ? "--explain and --visual reopen both sides of a page, which a capture directory can't: use crassus compare"
         : "--explain and --visual go with compare and bisect",
     );
+  // The rest of the checks that need no command's module, in the order
+  // the commands would make them, so a command called wrong loads none.
+  if (values.fix && command !== "dead")
+    throw new UsageError("--fix goes with dead");
+  if (!IGNORE_LATER_FLAGS.has(command)) {
+    if ((values["group-by"] || values["no-split"]) && command !== "bisect")
+      throw new UsageError("--group-by and --no-split go with bisect");
+    if (values["no-scope"] && command !== "compare" && command !== "bisect")
+      throw new UsageError("--no-scope goes with compare and bisect");
+    if (!COMMANDS.includes(command)) throw unknownCommand(command);
+  }
+  await start?.();
+  const { filesAsSheets, fixStylesheets, loadConfig, stylesheets } =
+    await import("./project");
+
   if (command === "dead") {
-    const { config } = await loadConfig(cwd, values.config);
+    const [{ config }, { runDead }, { formatDead, formatFix }] =
+      await Promise.all([
+        loadConfig(cwd, values.config),
+        import("./commands"),
+        import("./report"),
+      ]);
     const load = () =>
       files.length > 0
         ? filesAsSheets(cwd, files)
@@ -379,6 +390,7 @@ async function run(argv: string[], io: Io): Promise<number> {
       throw new UsageError(
         "--fix needs every stylesheet that may share sources: drop --entry",
       );
+    const { fix } = await import("./fix");
     const report = await fix({
       sheets,
       results,
@@ -400,10 +412,13 @@ async function run(argv: string[], io: Io): Promise<number> {
       );
     return report.skipped.length > 0 ? 1 : 0;
   }
-  if (values.fix) throw new UsageError("--fix goes with dead");
 
   if (command === "diff") {
-    const { config, file } = await loadConfig(cwd, values.config);
+    const [{ config, file }, { runDiff }, report] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./commands"),
+      import("./report"),
+    ]);
     let base: { ref: string; sha: string };
     let baseSheets: Sheet[];
     let headSheets: Sheet[];
@@ -432,13 +447,14 @@ async function run(argv: string[], io: Io): Promise<number> {
         only,
         cache: !values["no-cache"],
       };
+      const { baseStylesheets, headStylesheets } = await import("./baseline");
       const [b, head] = await Promise.all([
         baseStylesheets({ ...side, ref }),
         headStylesheets(side),
       ]);
       if (format === "human")
         io.err(
-          `crassus: base ${refLabel(ref, b.sha)} ${b.cached ? "from cache" : `built in ${seconds(performance.now() - started)}`}`,
+          `crassus: base ${report.refLabel(ref, b.sha)} ${b.cached ? "from cache" : `built in ${report.seconds(performance.now() - started)}`}`,
         );
       base = { ref, sha: b.sha };
       baseSheets = b.sheets;
@@ -453,7 +469,8 @@ async function run(argv: string[], io: Io): Promise<number> {
       io.err(`crassus: ${name} is only in the base; skipped`);
     for (const name of onlyHead)
       io.err(`crassus: ${name} is only in the head; skipped`);
-    if (values.confirm)
+    if (values.confirm) {
+      const { confirmDiff } = await import("./browser");
       await confirmDiff({
         results,
         base: baseSheets,
@@ -463,10 +480,11 @@ async function run(argv: string[], io: Io): Promise<number> {
         cwd,
         io,
       });
+    }
     await summary?.(`crassus diff against ${base.ref}`, () =>
-      formatDiff(results, base, "human", verbose),
+      report.formatDiff(results, base, "human", verbose),
     );
-    io.out(formatDiff(results, base, coreFormat, verbose));
+    io.out(report.formatDiff(results, base, coreFormat, verbose));
     // Confirmed, only what Chrome shows changing fails.
     return results.some((r) =>
       r.flips.some(
@@ -480,23 +498,26 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (command === "snapshot-diff") {
     if (format !== "human" && format !== "json")
       throw new UsageError("snapshot-diff reports as human or json");
+    const { snapshotDiffCommand } = await import("./browser");
     return snapshotDiffCommand({ dirs: files, format, io, summary });
   }
-  if ((values["group-by"] || values["no-split"]) && command !== "bisect")
-    throw new UsageError("--group-by and --no-split go with bisect");
-  if (values["no-scope"] && command !== "compare" && command !== "bisect")
-    throw new UsageError("--no-scope goes with compare and bisect");
-  if (command === "approve")
+  if (command === "approve") {
+    const { approveCommand } = await import("./card-commands");
     return approveCommand({ ids: files, report: values.report, io });
+  }
   if (command === "explain") {
     if (format !== "human" && format !== "json")
       throw new UsageError("explain prints human (Markdown) or json");
+    const { explainCommand } = await import("./card-commands");
     return explainCommand({ ids: files, report: values.report, format, io });
   }
   if (command === "reduce") {
     if (format !== "human" && format !== "json")
       throw new UsageError("reduce reports as human or json");
-    const { config } = await loadConfig(cwd, values.config);
+    const [{ config }, { reduceCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./card-commands"),
+    ]);
     return reduceCommand({
       ids: files,
       report: values.report,
@@ -507,7 +528,10 @@ async function run(argv: string[], io: Io): Promise<number> {
     });
   }
   if (command === "repro" || command === "verify") {
-    const { config } = await loadConfig(cwd, values.config);
+    const [{ config }, { reproCommand, verifyCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./card-commands"),
+    ]);
     return command === "repro"
       ? reproCommand({ ids: files, report: values.report, config, io })
       : verifyCommand({
@@ -521,7 +545,10 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (command === "bisect") {
     if (!isOneOf(COMPARE_FORMATS, format))
       throw new UsageError("bisect reports as human, json, markdown or sarif");
-    const { config, file } = await loadConfig(cwd, values.config);
+    const [{ config, file }, { bisectCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./bisect"),
+    ]);
     return bisectCommand({
       config,
       configFile: file,
@@ -543,7 +570,10 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (command === "compare") {
     if (!isOneOf(COMPARE_FORMATS, format))
       throw new UsageError("compare reports as human, json, markdown or sarif");
-    const { config, file } = await loadConfig(cwd, values.config);
+    const [{ config, file }, { compareCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./browser"),
+    ]);
     return compareCommand({
       config,
       configFile: file,
@@ -576,13 +606,19 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (command === "tokens") {
     if (format !== "human" && format !== "json")
       throw new UsageError("tokens reports as human or json");
-    const { config } = await loadConfig(cwd, values.config);
+    const [{ config }, { tokensCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./browser"),
+    ]);
     return tokensCommand({ config, flags, format, io });
   }
   if (command === "capture" || command === "usage") {
     if (format !== "human")
       throw new UsageError(`${command} writes files; drop --format`);
-    const { config } = await loadConfig(cwd, values.config);
+    const [{ config }, { captureCommand, usageCommand }] = await Promise.all([
+      loadConfig(cwd, values.config),
+      import("./browser"),
+    ]);
     if (command === "usage") {
       if (files.length > 0)
         throw new UsageError(
@@ -603,5 +639,11 @@ async function run(argv: string[], io: Io): Promise<number> {
     });
   }
 
-  throw new UsageError(`unknown command ${command} ${hint(command, COMMANDS)}`);
+  throw unknownCommand(command);
+}
+
+function unknownCommand(command: string): UsageError {
+  return new UsageError(
+    `unknown command ${command} ${hint(command, COMMANDS)}`,
+  );
 }

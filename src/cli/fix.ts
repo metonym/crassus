@@ -21,6 +21,7 @@ import {
 import { placeRules } from "../core/placement";
 import { serialize } from "../core/selector";
 import { messageOf, pushTo } from "../core/util";
+import { FixCheckError } from "./args";
 import type { DeadFinding, DeadResult } from "./commands";
 import {
   type Locate,
@@ -427,12 +428,6 @@ export interface FixReport {
   check: "verified" | "unverified";
   patch?: string;
 }
-
-/**
- * Thrown, after restoring the files, when an edit changed more than
- * it should.
- */
-export class FixCheckError extends Error {}
 
 /** Entries whose declarations aren't `before` minus `removed`. */
 function mismatches(
