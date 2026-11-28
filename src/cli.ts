@@ -18,7 +18,6 @@ const interrupt = handleInterrupt({
 });
 process.exitCode = await main(process.argv.slice(2));
 // The same Ctrl-C stops a child, a build or Chrome, whose failure can end
-// the run before the signal's handler runs; one turn of the event loop
-// lets it, so the run still exits 130.
-await new Promise((resolve) => setImmediate(resolve));
-interrupt.dispose();
+// the run before the signal's handler runs; settle lets it, so the run
+// still exits 130.
+await interrupt.settle();

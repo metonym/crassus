@@ -13,7 +13,7 @@ import {
 } from "../core/snapshot-diff";
 import { pushTo } from "../core/util";
 import { wantsRedraw } from "../live";
-import { isAgent } from "./agent";
+import { isAgent } from "../terminal";
 import type { DeadResult, DiffResult, FlipFinding, RuleRef } from "./commands";
 import type { FixReport } from "./fix";
 import type { SourceLocation } from "./sources";
