@@ -141,7 +141,7 @@ export async function doctorCommand(opts: {
     add(
       "warn",
       "no crassus.config.{ts,js,mjs}",
-      "add one: see the README's Configuration",
+      "add one: see docs/config.md in the package",
     );
   else add("ok", `config ${relative(cwd, opts.configFile)}`);
   if (!browser) {

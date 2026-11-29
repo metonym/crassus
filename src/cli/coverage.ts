@@ -180,6 +180,7 @@ export async function coverageCommand(opts: {
       JSON.stringify(
         {
           schema: 1,
+          schemaVersion: 1,
           command: "coverage",
           claim: "evidence",
           pages: r.pages,

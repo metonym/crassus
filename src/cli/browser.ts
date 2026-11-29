@@ -841,6 +841,7 @@ export async function tokensCommand(opts: {
       JSON.stringify(
         {
           schema: 1,
+          schemaVersion: 1,
           command: "tokens",
           claim: "evidence",
           prefix: tokens,

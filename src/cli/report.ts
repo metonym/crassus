@@ -23,8 +23,10 @@ type Format = (typeof FORMATS)[number];
 
 /** Bumped on breaking changes to `--json` output. */
 const SCHEMA = 1;
+// schemaVersion is the name every metonym CLI's JSON shares; schema
+// stays beside it, since scripts read it.
 const json = (body: object) =>
-  JSON.stringify({ schema: SCHEMA, ...body }, null, 2);
+  JSON.stringify({ schema: SCHEMA, schemaVersion: SCHEMA, ...body }, null, 2);
 
 export type Summary = (title: string, report: () => string) => Promise<void>;
 

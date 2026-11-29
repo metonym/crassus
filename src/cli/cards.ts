@@ -216,11 +216,16 @@ export function formatCardsBrief(cards: Card[]): string {
   const lines = [
     `${counts(summary)} change card(s) (--report for their causes, images and ids to approve)`,
   ];
-  for (const c of cards)
-    if (c.verdict === "visible" || c.verdict === "token-detached")
-      lines.push(
-        `  ${(c.cause.kind === "token" ? c.id : "").padEnd(10)}  ${label(c).padEnd(12)}  ${c.title}  [${c.elements.length} element(s), ${c.pages.length} page(s)]`,
-      );
+  const shown = cards.filter(
+    (c) => c.verdict === "visible" || c.verdict === "token-detached",
+  );
+  // The id column only when a card has one to show, so a run with none
+  // starts each line at its verdict.
+  const ids = shown.some((c) => c.cause.kind === "token");
+  for (const c of shown)
+    lines.push(
+      `  ${ids ? `${(c.cause.kind === "token" ? c.id : "").padEnd(10)}  ` : ""}${label(c).padEnd(12)}  ${c.title}  [${c.elements.length} element(s), ${c.pages.length} page(s)]`,
+    );
   return lines.join("\n");
 }
 

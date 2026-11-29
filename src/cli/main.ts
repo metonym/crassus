@@ -97,15 +97,25 @@ export interface Io {
   cwd: string;
   out: (text: string) => void;
   err: (text: string) => void;
-  /** The terminal's width, when stdout is one: help wraps to it. */
+  /**
+   * The terminal's width, when stdout is one (0 when it doesn't say):
+   * help and human reports wrap to it, at most 80 columns.
+   */
   columns?: number;
+  /** The terminal's width, when stderr is one: its notes wrap to it. */
+  errColumns?: number;
 }
 
 const defaultIo: Io = {
   cwd: process.cwd(),
   out: (t) => process.stdout.write(`${t}\n`),
   err: (t) => process.stderr.write(`${t}\n`),
-  ...(process.stdout.isTTY === true && { columns: process.stdout.columns }),
+  ...(process.stdout.isTTY === true && {
+    columns: process.stdout.columns || 0,
+  }),
+  ...(process.stderr.isTTY === true && {
+    errColumns: process.stderr.columns || 0,
+  }),
 };
 
 // Read from the raw arguments, since an error can come before they parse.
@@ -157,6 +167,7 @@ export async function main(
         JSON.stringify(
           {
             schema: 1,
+            schemaVersion: 1,
             ok: false,
             error: { kind, message: message + where },
           },
@@ -168,7 +179,11 @@ export async function main(
       if (kind === "internal") io.err(`crassus: ${stack}`);
       return 2;
     }
-    io.err(`crassus: ${expected || system ? message + where : stack}`);
+    const { fittedIo } =
+      io.errColumns === undefined ? { fittedIo: null } : await import("./fit");
+    (fittedIo ? fittedIo(io, false) : io).err(
+      `crassus: ${expected || system ? message + where : stack}`,
+    );
     return 2;
   }
 }
@@ -269,9 +284,10 @@ const IGNORE_LATER_FLAGS = new Set(["dead", "diff", "snapshot-diff"]);
 
 async function run(
   argv: string[],
-  io: Io,
+  terminal: Io,
   start?: () => Promise<void>,
 ): Promise<number> {
+  let io = terminal;
   const { values, positionals } = parse(argv);
   const flags: BrowserFlags = {
     only: values.only,
@@ -361,6 +377,13 @@ async function run(
     if (!COMMANDS.includes(command)) throw unknownCommand(command);
   }
   await start?.();
+  // Only the human format fits the terminal: JSON, SARIF, Markdown and
+  // annotations are for programs. explain's human format is Markdown,
+  // whose code blocks stay whole.
+  if (io.columns !== undefined || io.errColumns !== undefined) {
+    const { fittedIo } = await import("./fit");
+    io = fittedIo(terminal, format === "human");
+  }
   const { filesAsSheets, fixStylesheets, loadConfig, stylesheets } =
     await import("./project");
 
@@ -400,7 +423,13 @@ async function run(
       // CSS files given on the command line can't be rebuilt from sources.
       reload: files.length > 0 ? null : load,
     });
-    io.out(formatFix(report, results, format));
+    // A patch stays as written, whatever the terminal's width, so it
+    // still applies once copied.
+    const { patch, ...rest } = report;
+    if (format === "human" && patch) {
+      terminal.out(`${patch.trimEnd()}\n`);
+      io.out(formatFix(rest, results, format));
+    } else io.out(formatFix(report, results, format));
     const partials = [
       ...new Set(
         report.fixed.map((f) => f.file).filter((f) => PARTIAL_RE.test(f)),

@@ -363,7 +363,13 @@ function formatBisect(
 ): string {
   if (format === "json")
     return JSON.stringify(
-      { schema: 1, command: "bisect", claim: "ground truth", ...run },
+      {
+        schema: 1,
+        schemaVersion: 1,
+        command: "bisect",
+        claim: "ground truth",
+        ...run,
+      },
       null,
       2,
     );
