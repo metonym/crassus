@@ -22,7 +22,7 @@ Use `css` and `build` for files your build writes,
 or a `compile(root)` hook that returns CSS and source maps,
 so findings land on the `.scss` line.
 Add a `browser` block for the fixture pages
-(see the README's "Fixture pages").
+(see [Fixture pages](config.md#fixture-pages)).
 Then delete the scripts and their tests:
 crassus's test suite covers the behaviour.
 

@@ -595,7 +595,8 @@ with fixtures built by its config, in Chrome (`chrome-headless-shell`),
   22 size changes in 11,903 element-state pairs, all intended.
 
 The probes are scratch scripts and aren't shipped;
-phase 1 turns them into `eval/carbon/matrix.ts`.
+phase 1 turns them into a repeatable evaluation on
+carbon-components-svelte's fixture pages.
 
 ## References
 
