@@ -3,6 +3,7 @@
 import { deflateSync, inflateSync } from "node:zlib";
 
 import { ciede2000, lab } from "../core/color";
+import { CrassusError } from "../core/util";
 
 export interface Image {
   width: number;
@@ -14,7 +15,8 @@ export interface Image {
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
 export function decodePng(png: Uint8Array): Image {
-  if (!SIGNATURE.every((b, i) => png[i] === b)) throw new Error("not a PNG");
+  if (!SIGNATURE.every((b, i) => png[i] === b))
+    throw new CrassusError("CR_INTERNAL", "not a PNG");
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   let width = 0;
   let height = 0;
@@ -30,7 +32,8 @@ export function decodePng(png: Uint8Array): Image {
       const [depth, color, , , interlace] = body.subarray(8, 13);
       channels = color === 6 ? 4 : color === 2 ? 3 : 0;
       if (depth !== 8 || channels === 0 || interlace !== 0)
-        throw new Error(
+        throw new CrassusError(
+          "CR_INTERNAL",
           `unsupported PNG: depth ${depth}, color type ${color}, interlace ${interlace}`,
         );
     } else if (type === "IDAT") idat.push(body);

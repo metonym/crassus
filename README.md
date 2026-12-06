@@ -89,7 +89,7 @@ crassus doctor
 With `--json`, every command that reports prints one JSON document with
 a `schemaVersion`, and an error
 prints
-`{ "schemaVersion": 1, "ok": false, "error": { "kind", "message" } }`.
+`{ "schemaVersion": 1, "ok": false, "error": { "kind", "code", "message" } }`.
 In GitHub Actions, `--format github` puts each finding on the PR diff at
 its source line.
 These docs ship in the package, at `node_modules/crassus/docs/`.

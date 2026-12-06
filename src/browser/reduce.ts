@@ -9,6 +9,7 @@ import {
   serializeUnit,
   type Step,
 } from "../core/reduce";
+import { CrassusError } from "../core/util";
 import { STATE_SETS } from "../page/states";
 import { serveFixtures, swappedSheet } from "./serve";
 import { preparePage, tagStates } from "./snapshot";
@@ -94,11 +95,15 @@ export async function reduceChange(opts: ReduceOptions): Promise<Reduced> {
       return true;
     })(${JSON.stringify(sheet)}, ${JSON.stringify(base.prelude)}, ${JSON.stringify(script.map((s) => [s.op, serializeUnit(s.unit)]))})`);
     if (!swapped)
-      throw new Error(`${opts.fixture} doesn't load ${sheet} with a <link>`);
+      throw new CrassusError(
+        "CR_CARD_UNUSABLE",
+        `${opts.fixture} doesn't load ${sheet} with a <link>`,
+      );
     const target = await view.evaluate<{ state: string | null } | null>(
       `window.__cr.target(${JSON.stringify(opts.path)})`,
     );
-    if (!target) throw new Error(`no element at ${opts.path}`);
+    if (!target)
+      throw new CrassusError("CR_CARD_UNUSABLE", `no element at ${opts.path}`);
     if (target.state) {
       await view.cdp("DOM.enable");
       await view.cdp("CSS.enable");
@@ -136,7 +141,8 @@ export async function reduceChange(opts: ReduceOptions): Promise<Reduced> {
     const before = await read([]);
     const after = await read(all);
     if (before === after)
-      throw new Error(
+      throw new CrassusError(
+        "CR_CARD_UNUSABLE",
         `${opts.property} is ${before} on both sides here: nothing to reduce`,
       );
     const kept = await ddmin(

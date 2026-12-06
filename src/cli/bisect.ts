@@ -92,6 +92,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
   const r = await $`git ${args}`.cwd(cwd).quiet().nothrow();
   if (r.exitCode !== 0)
     throw new UsageError(
+      "CR_GIT_FAILED",
       `git ${args.join(" ")}: ${r.stderr.toString().trim()}`,
     );
   return r.text().trim();
@@ -102,7 +103,7 @@ async function commitsIn(cwd: string, from: string, to: string) {
   const sha = (ref: string) =>
     git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(
       () => {
-        throw new UsageError(`unknown git ref: ${ref}`);
+        throw new UsageError("CR_GIT_UNKNOWN_REF", `unknown git ref: ${ref}`);
       },
     );
   const [a, b] = await Promise.all([sha(from), sha(to)]);
@@ -159,16 +160,22 @@ export async function bisectCommand(opts: {
   const m = opts.range.length === 1 ? RANGE_RE.exec(opts.range[0] ?? "") : null;
   const fromRef = m?.[1];
   if (!m || fromRef === undefined)
-    throw new UsageError("bisect takes one range: <from>..<to>");
+    throw new UsageError(
+      "CR_BAD_ARGUMENTS",
+      "bisect takes one range: <from>..<to>",
+    );
   const { groupBy } = opts;
   if (!isOneOf(GROUP_BY, groupBy))
-    throw new UsageError(`--group-by takes ${GROUP_BY.join(" or ")}`);
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      `--group-by takes ${GROUP_BY.join(" or ")}`,
+    );
   const { approvals, cards, cmp } = await cardComparer({ ...opts, cwd });
   const crops = new Map<string, Crops | undefined>();
   const to = m[2] || "HEAD";
   const { from, commits } = await commitsIn(cwd, fromRef, to);
   if (commits.length === 0)
-    throw new UsageError(`no commits in ${m[1]}..${to}`);
+    throw new UsageError("CR_GIT_NO_COMMITS", `no commits in ${m[1]}..${to}`);
   const human = opts.format === "human";
   const progress = (text: string) => human && io.err(`crassus: ${text}`);
   const configText = opts.configFile

@@ -19,6 +19,7 @@ import {
 } from "../core/cards";
 import type { BrowserConfig, Config } from "../core/config";
 import { changedRules, nothingChanged } from "../core/impact";
+import { CrassusError } from "../core/util";
 import type { COMPARE_FORMATS } from "./args";
 import { atRef, baseStylesheets, cacheDir, headStylesheets } from "./baseline";
 import {
@@ -68,7 +69,10 @@ export const defaultConcurrency = (): number =>
 function parseViewport(text: string) {
   const m = VIEWPORT_RE.exec(text);
   if (!m || Number(m[1]) < 1 || Number(m[2]) < 1)
-    throw new UsageError(`--viewport takes WxH (1280x900), not ${text}`);
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      `--viewport takes WxH (1280x900), not ${text}`,
+    );
   return { width: Number(m[1]), height: Number(m[2]) };
 }
 
@@ -112,16 +116,23 @@ export function settings(
   const { browser } = config;
   if (!browser)
     throw new UsageError(
+      "CR_CONFIG_MISSING",
       "no fixture pages: add `browser: { fixtures }` to crassus.config.ts",
     );
   const engine = flags.engine ?? browser.engine ?? "chrome";
   if (!isOneOf(ENGINES, engine))
-    throw new UsageError(`unknown engine ${engine} (chrome or webkit)`);
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      `unknown engine ${engine} (chrome or webkit)`,
+    );
   const concurrency = Number(
     flags.concurrency ?? browser.concurrency ?? defaultConcurrency(),
   );
   if (!Number.isInteger(concurrency) || concurrency < 1)
-    throw new UsageError(`--concurrency takes a positive integer`);
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      `--concurrency takes a positive integer`,
+    );
   const themes = flags.themes
     ? flags.themes.split(",").filter(Boolean)
     : browser.themes;
@@ -180,6 +191,7 @@ export async function fixturePages(
   const path = resolve(root, dir);
   if (!existsSync(path))
     throw new UsageError(
+      "CR_NOT_FOUND",
       `${dir} doesn't exist${building ? ` after \`${building}\`` : ""}`,
     );
   const fixtures = (await readdir(path))
@@ -189,6 +201,7 @@ export async function fixturePages(
     .sort();
   if (fixtures.length === 0)
     throw new UsageError(
+      "CR_NOT_FOUND",
       `no .html fixtures in ${dir}${flags.only ? ` matching ${flags.only}` : ""}`,
     );
   return { path, fixtures };
@@ -259,15 +272,21 @@ async function swapFrom(
   file: string,
 ) {
   const marker = needMarker(browser, "--css");
-  if (flags.url) throw new UsageError("--css serves the fixtures: drop --url");
+  if (flags.url)
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "--css serves the fixtures: drop --url",
+    );
   const path = resolve(cwd, file);
-  if (!existsSync(path)) throw new UsageError(`no such file: ${file}`);
+  if (!existsSync(path))
+    throw new UsageError("CR_NOT_FOUND", `no such file: ${file}`);
   return { marker, css: await Bun.file(path).text() };
 }
 
 export function needMarker(browser: BrowserConfig, what: string): string {
   if (!browser.sheetMarker)
     throw new UsageError(
+      "CR_CONFIG_MISSING",
       `${what} needs \`browser.sheetMarker\`: text only the library stylesheet contains`,
     );
   return browser.sheetMarker;
@@ -289,9 +308,13 @@ export async function captureCommand(opts: {
   const { cwd } = io;
   const { browser, states, pages, throttle } = settings(opts.config, flags, io);
   if (base && flags.url)
-    throw new UsageError("--base builds its own fixtures: drop --url");
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "--base builds its own fixtures: drop --url",
+    );
   if (base && opts.css)
     throw new UsageError(
+      "CR_OPTION_CONFLICT",
       "--css swaps the stylesheet on today's fixtures; --base builds a ref's: pick one (or use crassus compare)",
     );
   const swap = opts.css
@@ -379,10 +402,14 @@ export async function snapshotDiffCommand(opts: {
   summary?: Summary | undefined;
 }): Promise<number> {
   if (opts.dirs.length !== 2)
-    throw new UsageError("snapshot-diff takes two directories (base, head)");
+    throw new UsageError(
+      "CR_BAD_ARGUMENTS",
+      "snapshot-diff takes two directories (base, head)",
+    );
   const [base = "", head = ""] = opts.dirs.map((d) => {
     const path = resolve(opts.io.cwd, d);
-    if (!existsSync(path)) throw new UsageError(`no such directory: ${d}`);
+    if (!existsSync(path))
+      throw new UsageError("CR_NOT_FOUND", `no such directory: ${d}`);
     return path;
   });
   const { diffSnapshots, IncompleteCaptureError } =
@@ -390,6 +417,7 @@ export async function snapshotDiffCommand(opts: {
   const diff = await diffSnapshots(base, head).catch((e) => {
     if (!(e instanceof IncompleteCaptureError)) throw e;
     throw new UsageError(
+      "CR_INCOMPLETE_CAPTURE",
       e.message.replace(e.dir, shownPath(opts.io.cwd, e.dir)),
     );
   });
@@ -446,7 +474,10 @@ export function pick<T extends { name: string }>(
   entry: string[],
 ): T {
   if (entry.length > 1)
-    throw new UsageError("compare swaps one stylesheet: give one --entry");
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      "compare swaps one stylesheet: give one --entry",
+    );
   const name = entry[0];
   const sheet = name
     ? sheets.find((s) => s.name === name)
@@ -455,6 +486,7 @@ export function pick<T extends { name: string }>(
       : undefined;
   if (!sheet)
     throw new UsageError(
+      "CR_UNKNOWN_ENTRY",
       name
         ? `no stylesheet named ${name} (${sheets.map((s) => s.name).join(", ")})`
         : `pick the stylesheet the fixtures load with --entry (${sheets.map((s) => s.name).join(", ")})`,
@@ -522,9 +554,15 @@ export function comparer(opts: {
   );
   const marker = needMarker(browser, "compare");
   if (flags.url)
-    throw new UsageError("compare serves the fixtures twice: drop --url");
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "compare serves the fixtures twice: drop --url",
+    );
   if ((opts.explain || opts.visual) && pages.engine !== "chrome")
-    throw new UsageError("--explain and --visual need --engine chrome");
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "--explain and --visual need --engine chrome",
+    );
   // Today's fixtures, built once, on the first run.
   let built: Promise<{ path: string; fixtures: string[] }> | undefined;
   return {
@@ -619,10 +657,12 @@ export async function compareCommand(opts: {
   if (files.length > 0) {
     if (files.length !== 2 || opts.base)
       throw new UsageError(
+        "CR_BAD_ARGUMENTS",
         "compare takes two CSS files (base, head), or --base <ref> with the config",
       );
     const [base, head] = await filesAsSheets(cwd, files);
-    if (!base || !head) throw new Error("two files gave fewer sheets");
+    if (!base || !head)
+      throw new CrassusError("CR_INTERNAL", "two files gave fewer sheets");
     sides = { base, head };
     label = files[0] ?? base.name;
   } else {
@@ -823,6 +863,7 @@ export async function tokensCommand(opts: {
   const { browser, pages, tokens, throttle } = settings(opts.config, flags, io);
   if (!tokens)
     throw new UsageError(
+      "CR_CONFIG_MISSING",
       "tokens needs a prefix: --tokens cds- (for --cds-*) or `browser.tokens` in crassus.config.ts",
     );
   const { traceTokens } = await import("../browser/tokens");
@@ -941,13 +982,20 @@ export async function usageCommand(opts: {
   const { sheetMarker } = browser;
   if (!sheetMarker)
     throw new UsageError(
+      "CR_CONFIG_MISSING",
       "usage needs `browser.sheetMarker`: text only the library stylesheet contains",
     );
   const matcher = flags.matcher ?? "dom";
   if (!isOneOf(MATCHERS, matcher))
-    throw new UsageError(`unknown matcher ${matcher} (cdp or dom)`);
+    throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
+      `unknown matcher ${matcher} (cdp or dom)`,
+    );
   if (matcher === "cdp" && pages.engine !== "chrome")
-    throw new UsageError("--matcher cdp needs --engine chrome");
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "--matcher cdp needs --engine chrome",
+    );
   const outDir = resolve(cwd, opts.outDir ?? ".crassus/usage");
   await mkdir(outDir, { recursive: true });
   const { runUsage } = await import("../browser/usage");

@@ -10,6 +10,7 @@ import {
   type Uncompared,
   type Where,
 } from "../core/snapshot-diff";
+import { CrassusError, type CrassusErrorCode } from "../core/util";
 import {
   type CaptureManifest,
   MANIFEST,
@@ -53,10 +54,12 @@ export interface SnapshotDiffOptions {
 }
 
 /** Thrown for a directory without `capture`'s manifest. */
-export class IncompleteCaptureError extends Error {
+export class IncompleteCaptureError extends CrassusError {
   readonly dir: string;
   constructor(dir: string) {
+    const code: CrassusErrorCode = "CR_INCOMPLETE_CAPTURE";
     super(
+      code,
       `${dir} isn't a complete capture (no ${MANIFEST}): the capture failed or is still running, or crassus 0.1 made it. Capture it again.`,
     );
     this.dir = dir;

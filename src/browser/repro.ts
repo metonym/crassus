@@ -2,6 +2,7 @@
 // side's stylesheet cut down to the rules that can style it, and a toggle.
 import type { Card } from "../core/cards";
 import { relaxSelector } from "../core/impact";
+import { CrassusError } from "../core/util";
 import { type EngineName, View } from "./view";
 
 const TAG_RE = /^<([a-z][\w-]*)([^>]*)>$/i;
@@ -21,7 +22,11 @@ function markup(card: Card): {
     card.elements.find((e) => e.html && e.pixels) ??
     card.elements.find((e) => e.html) ??
     card.elements[0];
-  if (!el) throw new Error(`card ${card.id} has no elements`);
+  if (!el)
+    throw new CrassusError(
+      "CR_CARD_UNUSABLE",
+      `card ${card.id} has no elements`,
+    );
   const tags = (el.ancestors ?? []).map((t) => TAG_RE.exec(t));
   const [html, body, ...rest] = tags;
   let out = el.html ?? "";

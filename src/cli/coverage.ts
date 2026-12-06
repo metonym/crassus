@@ -122,7 +122,10 @@ export async function coverageCommand(opts: {
   const { browser, pages, throttle } = settings(opts.config, flags, io);
   const marker = needMarker(browser, "coverage");
   if (flags.url)
-    throw new UsageError("coverage serves the fixtures: drop --url");
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      "coverage serves the fixtures: drop --url",
+    );
   const sheet = pick(
     await stylesheets(cwd, opts.config, opts.entry),
     opts.entry,

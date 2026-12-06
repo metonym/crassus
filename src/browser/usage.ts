@@ -15,6 +15,7 @@ import {
   type Summary,
   type UsageAggregate,
 } from "../core/usage";
+import { CrassusError } from "../core/util";
 import { processPageCdp } from "./usage-cdp";
 import { type DomPageStats, processPageDom } from "./usage-dom";
 import {
@@ -123,7 +124,10 @@ export async function runUsage(opts: UsageOptions): Promise<{
   const agg = createAggregate();
   for (const a of aggs) if (a) mergeAggregate(agg, a);
   if (!libraryCss)
-    throw new Error(`never found the library stylesheet (${opts.sheetMarker})`);
+    throw new CrassusError(
+      "CR_MARKER_NOT_FOUND",
+      `never found the library stylesheet (${opts.sheetMarker})`,
+    );
   const inventory = inventoryFromRules(parseRules(libraryCss));
   const summary = summarize(
     agg,

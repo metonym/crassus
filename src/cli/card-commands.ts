@@ -35,6 +35,7 @@ async function readReport(cwd: string, dir: string | undefined) {
   const file = join(at, "report.json");
   if (!existsSync(file))
     throw new UsageError(
+      "CR_NO_REPORT",
       `no report at ${shownPath(cwd, at)}: run crassus compare --report first`,
     );
   return {
@@ -49,6 +50,7 @@ function cardOf(report: Report, id: string, cwd: string, file: string): Card {
   const [card] = matches;
   if (matches.length !== 1 || !card)
     throw new UsageError(
+      "CR_UNKNOWN_CARD",
       matches.length
         ? `${id} matches ${matches.length} cards: ${matches.map((c) => c.id).join(", ")}`
         : `no card ${id} in ${shownPath(cwd, file)}`,
@@ -66,7 +68,10 @@ export async function approveCommand(opts: {
   io: Io;
 }): Promise<number> {
   if (opts.ids.length === 0)
-    throw new UsageError("approve takes the ids of the cards to approve");
+    throw new UsageError(
+      "CR_BAD_ARGUMENTS",
+      "approve takes the ids of the cards to approve",
+    );
   const { cwd } = opts.io;
   const { report, file } = await readReport(cwd, opts.report);
   const cards = opts.ids.map((id) => cardOf(report, id, cwd, file));
@@ -92,7 +97,8 @@ async function load(
   dir: string | undefined,
   id: string | undefined,
 ): Promise<{ report: Report & { inputs: Inputs }; card: Card; dir: string }> {
-  if (id === undefined) throw new UsageError("name a card id");
+  if (id === undefined)
+    throw new UsageError("CR_BAD_ARGUMENTS", "name a card id");
   const { report, file, at } = await readReport(cwd, dir);
   return { report, card: cardOf(report, id, cwd, file), dir: at };
 }
@@ -104,7 +110,8 @@ export async function explainCommand(opts: {
   format: "human" | "json";
   io: Io;
 }): Promise<number> {
-  if (opts.ids.length !== 1) throw new UsageError("explain takes one card id");
+  if (opts.ids.length !== 1)
+    throw new UsageError("CR_BAD_ARGUMENTS", "explain takes one card id");
   const { card } = await load(opts.io.cwd, opts.report, opts.ids[0]);
   opts.io.out(
     opts.format === "json" ? JSON.stringify(card, null, 2) : formatCard(card),
@@ -119,11 +126,15 @@ export async function reproCommand(opts: {
   config: Config;
   io: Io;
 }): Promise<number> {
-  if (opts.ids.length !== 1) throw new UsageError("repro takes one card id");
+  if (opts.ids.length !== 1)
+    throw new UsageError("CR_BAD_ARGUMENTS", "repro takes one card id");
   const { cwd } = opts.io;
   const { card, dir, report } = await load(cwd, opts.report, opts.ids[0]);
   if (!card.elements.some((e) => e.html))
-    throw new UsageError(`card ${card.id} has no markup: rerun with --report`);
+    throw new UsageError(
+      "CR_CARD_UNUSABLE",
+      `card ${card.id} has no markup: rerun with --report`,
+    );
   const { reproHtml } = await import("../browser/repro");
   const html = await reproHtml(
     card,
@@ -157,7 +168,8 @@ export async function verifyCommand(opts: {
   entry: string[];
   io: Io;
 }): Promise<number> {
-  if (opts.ids.length !== 1) throw new UsageError("verify takes one card id");
+  if (opts.ids.length !== 1)
+    throw new UsageError("CR_BAD_ARGUMENTS", "verify takes one card id");
   const { io } = opts;
   const { cwd } = io;
   const { card, dir, report } = await load(cwd, opts.report, opts.ids[0]);
@@ -237,7 +249,8 @@ export async function reduceCommand(opts: {
   format: "human" | "json";
   io: Io;
 }): Promise<number> {
-  if (opts.ids.length !== 1) throw new UsageError("reduce takes one card id");
+  if (opts.ids.length !== 1)
+    throw new UsageError("CR_BAD_ARGUMENTS", "reduce takes one card id");
   const { io } = opts;
   const { cwd } = io;
   const { card, dir, report } = await load(cwd, opts.report, opts.ids[0]);
@@ -245,15 +258,23 @@ export async function reduceCommand(opts: {
     card.elements.find((e) => e.pixels) ??
     card.elements.find((e) => !e.path.includes("@")) ??
     card.elements[0];
-  if (!el) throw new UsageError(`card ${card.id} has no elements`);
+  if (!el)
+    throw new UsageError("CR_CARD_UNUSABLE", `card ${card.id} has no elements`);
   const property = opts.property ?? card.changes[0]?.property;
   if (property === undefined)
-    throw new UsageError(`card ${card.id} has no changes`);
+    throw new UsageError("CR_CARD_UNUSABLE", `card ${card.id} has no changes`);
   const page = PAGE_RE.exec(el.page);
-  if (!page) throw new UsageError(`can't read the page name ${el.page}`);
+  if (!page)
+    throw new UsageError(
+      "CR_CARD_UNUSABLE",
+      `can't read the page name ${el.page}`,
+    );
   const { browser, pages } = settings(opts.config, report.inputs.flags, io);
   if (!browser.sheetMarker)
-    throw new UsageError("reduce needs `browser.sheetMarker`");
+    throw new UsageError(
+      "CR_CONFIG_MISSING",
+      "reduce needs `browser.sheetMarker`",
+    );
   const { path } = await fixturePages(cwd, browser, report.inputs.flags);
   const [width, height] = page[3]?.split("x").map(Number) ?? [];
   const { reduceChange } = await import("../browser/reduce");

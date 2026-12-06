@@ -17,6 +17,7 @@ import {
   loc,
   type Report,
 } from "../core/cards";
+import { CrassusError } from "../core/util";
 import { DEFAULT_DIR } from "./args";
 
 /** Crops for `card` elements, by run (`commit`, `""` for compare) and page. */
@@ -268,7 +269,8 @@ export function formatCard(card: Card): string {
     );
   const el = shownElement(card);
   // Cards are built from their elements, so one without any is a bug.
-  if (!el) throw new Error(`card ${card.id} has no elements`);
+  if (!el)
+    throw new CrassusError("CR_INTERNAL", `card ${card.id} has no elements`);
   if (el.images)
     lines.push(
       "",

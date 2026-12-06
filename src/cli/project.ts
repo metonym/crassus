@@ -34,7 +34,11 @@ export async function loadConfig(
     ? resolve(cwd, explicit)
     : CONFIG_FILES.map((f) => resolve(cwd, f)).find(existsSync);
   if (!file) return { config: {} };
-  if (!existsSync(file)) throw new UsageError(`config not found: ${explicit}`);
+  if (!existsSync(file))
+    throw new UsageError(
+      "CR_CONFIG_NOT_FOUND",
+      `config not found: ${explicit}`,
+    );
   const mod: unknown = await import(pathToFileURL(file).href);
   const exported: unknown =
     typeof mod === "object" && mod !== null
@@ -42,7 +46,10 @@ export async function loadConfig(
       : undefined;
   const config = exported as Config | undefined;
   if (!config || typeof config !== "object")
-    throw new UsageError(`${relative(cwd, file)} has no default export`);
+    throw new UsageError(
+      "CR_CONFIG_INVALID",
+      `${relative(cwd, file)} has no default export`,
+    );
   return { config, file };
 }
 
@@ -60,6 +67,7 @@ export async function build(command: string, root: string): Promise<void> {
   ]);
   if (code !== 0)
     throw new UsageError(
+      "CR_BUILD_FAILED",
       `build failed (${command}, exit ${code})\n${out}${err}`,
     );
 }
@@ -78,7 +86,8 @@ const readSheet = async (
 export function filesAsSheets(cwd: string, files: string[]): Promise<Sheet[]> {
   return mapLimit(files, OPEN_FILES, async (f) => {
     const path = resolve(cwd, f);
-    if (!existsSync(path)) throw new UsageError(`no such file: ${f}`);
+    if (!existsSync(path))
+      throw new UsageError("CR_NOT_FOUND", `no such file: ${f}`);
     return readSheet(f, path, cwd);
   });
 }
@@ -118,7 +127,10 @@ async function compileWith(
       .map((l) => l.trim())
       .filter(Boolean);
     const at = lines.length > 1 ? ` (${lines.at(-1)})` : "";
-    throw new UsageError(`compile failed: ${lines[0] ?? "no message"}${at}`);
+    throw new UsageError(
+      "CR_BUILD_FAILED",
+      `compile failed: ${lines[0] ?? "no message"}${at}`,
+    );
   }
 }
 
@@ -141,6 +153,7 @@ async function configuredSheets(
     );
   if (!config.css)
     throw new UsageError(
+      "CR_CONFIG_MISSING",
       "no stylesheets: pass CSS files, or add a crassus.config.ts with `css` or `compile`",
     );
   if (config.build) await build(config.build, root);
@@ -154,6 +167,7 @@ async function configuredSheets(
     const path = resolve(root, p);
     if (!existsSync(path))
       throw new UsageError(
+        "CR_NOT_FOUND",
         `${p} doesn't exist${config.build ? ` after \`${config.build}\`` : ""}`,
       );
     return readSheet(name, path, root);
@@ -174,6 +188,7 @@ export async function fixStylesheets(
   if (extra.length === 0) return sheets;
   if (!config.compile)
     throw new UsageError(
+      "CR_CONFIG_INVALID",
       `fixEntries names ${extra.join(", ")}, which \`css\` doesn't list`,
     );
   const compiled = await compileWith(
@@ -184,6 +199,7 @@ export async function fixStylesheets(
   const missing = extra.filter((n) => !compiled[n]);
   if (missing.length > 0)
     throw new UsageError(
+      "CR_CONFIG_INVALID",
       `compile(root, { entries }) didn't return ${missing.join(", ")}: compile the entries it's given`,
     );
   return [
@@ -209,6 +225,7 @@ export async function stylesheets(
   const unknown = only.filter((n) => !sheets.some((s) => s.name === n));
   if (unknown.length > 0)
     throw new UsageError(
+      "CR_UNKNOWN_ENTRY",
       `unknown entry ${unknown.join(", ")} (have: ${sheets.map((s) => s.name).join(", ")})`,
     );
   return sheets.filter((s) => only.includes(s.name));

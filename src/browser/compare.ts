@@ -14,6 +14,7 @@ import {
   type PageDiff,
   type Where,
 } from "../core/snapshot-diff";
+import { CrassusError } from "../core/util";
 import { inspectPage, type PageInspection, type Shot } from "./inspect";
 import { matchPages, pageIndex } from "./page-index";
 import { crop, decodePng, difference, type Image } from "./png";
@@ -205,7 +206,10 @@ export async function compareCss(opts: CompareOptions): Promise<
   }
 > {
   if ((opts.explain || opts.visual) && opts.engine !== "chrome")
-    throw new Error("explain and visual need Chrome (CDP)");
+    throw new CrassusError(
+      "CR_OPTION_CONFLICT",
+      "explain and visual need Chrome (CDP)",
+    );
   const started = performance.now();
   const rules = changedRules(opts.base, opts.head);
   const changes = opts.scope === false ? null : rules;

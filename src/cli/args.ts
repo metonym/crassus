@@ -1,9 +1,16 @@
 // What main needs before a command loads: the errors it reports without
 // a trace, the values its flags take, and the nearest name to a typo. It
-// imports nothing, so --help, --version and a usage error stay fast.
+// imports only core/util, which main loads anyway, so --help, --version
+// and a usage error stay fast.
+
+import { CrassusError, type CrassusErrorCode } from "../core/util";
 
 /** A mistake in how crassus was called or configured (exit code 2). */
-export class UsageError extends Error {}
+export class UsageError extends CrassusError {
+  constructor(code: CrassusErrorCode, message: string, options?: ErrorOptions) {
+    super(code, message, options);
+  }
+}
 
 // A swap of two neighbours counts as one edit, since typos make them
 // (`hlep` is one from `help`); plain Levenshtein would count two.
@@ -52,7 +59,12 @@ export function nearest(
  * Thrown, after restoring the files, when an edit changed more than
  * it should.
  */
-export class FixCheckError extends Error {}
+export class FixCheckError extends CrassusError {
+  constructor(message: string) {
+    const code: CrassusErrorCode = "CR_FIX_CHECK_FAILED";
+    super(code, message);
+  }
+}
 
 export const isOneOf = <T extends string>(
   options: readonly T[],

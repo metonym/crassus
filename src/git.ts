@@ -6,6 +6,12 @@ import { loadConfig } from "./cli/project";
 import type { Sheet } from "./cli/sources";
 import type { Stylesheets } from "./core/config";
 
+export {
+  CrassusError,
+  type CrassusErrorCode,
+  type CrassusErrorKind,
+} from "./core/util";
+
 export interface CompileAtOptions {
   /** The project directory. Default: the current directory. */
   cwd?: string;

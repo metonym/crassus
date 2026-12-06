@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { CrassusError } from "../core/util";
+
 const HEAD_OPEN_RE = /<head[^>]*>/i;
 /** The query parameter that asks a swapping server for its `alt` sheet. */
 export const ALT_PARAM = "cr-sheet";
@@ -35,7 +37,10 @@ export function swappedSheet(dir: string, marker: string): string {
   for (const { file } of files)
     if (readFileSync(path.join(dir, file), "utf8").includes(marker))
       return file;
-  throw new Error(`no .css file under ${dir} contains ${marker}`);
+  throw new CrassusError(
+    "CR_MARKER_NOT_FOUND",
+    `no .css file under ${dir} contains ${marker}`,
+  );
 }
 
 /**

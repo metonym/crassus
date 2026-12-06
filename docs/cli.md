@@ -112,7 +112,9 @@ not when one is added.
 and `reduce` its edits.
 An error prints as JSON on stdout
 too:
-`{ "schema": 1, "schemaVersion": 1, "ok": false, "error": { "kind": "usage", "message": "…" } }`.
+`{ "schema": 1, "schemaVersion": 1, "ok": false, "error": { "kind": "usage", "code": "CR_UNKNOWN_OPTION", "message": "…" } }`.
+The `code` is one of `CrassusErrorCode`, stable across releases;
+a system error (`ENOSPC`) has none.
 Review sections, like order-tie flips from moved rules,
 never fail a run, and `usage` always exits `0`:
 its findings are evidence, bounded by the fixtures.

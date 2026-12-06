@@ -2,11 +2,10 @@ import { resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
 import { version } from "../../package.json";
-import { messageOf } from "../core/util";
+import { CrassusError, messageOf } from "../core/util";
 import {
   COMPARE_FORMATS,
   DEFAULT_DIR,
-  FixCheckError,
   FORMATS,
   isOneOf,
   nearest,
@@ -146,9 +145,9 @@ export async function main(
     const code = field("code");
     const path = field("path");
     const message = messageOf(e);
+    const named = e instanceof CrassusError ? e : undefined;
     const expected =
-      e instanceof UsageError ||
-      e instanceof FixCheckError ||
+      (named !== undefined && named.kind !== "internal") ||
       code?.startsWith("ERR_PARSE_ARGS");
     // A system error (ENOSPC, EACCES) is about the machine, not crassus.
     const system = code !== undefined && SYSTEM_ERROR_RE.test(code);
@@ -156,20 +155,28 @@ export async function main(
     const stack = (e instanceof Error ? e.stack : undefined) ?? message;
     if (wantsJson(argv)) {
       const kind =
-        e instanceof FixCheckError
+        named?.kind === "fix-check"
           ? "fix-check"
           : expected
             ? "usage"
             : system
               ? "system"
               : "internal";
+      // A system error's own code (ENOSPC) says it, so it carries no
+      // crassus code.
+      const namedCode =
+        system && !named ? undefined : (named?.code ?? "CR_INTERNAL");
       io.out(
         JSON.stringify(
           {
             schema: 1,
             schemaVersion: 1,
             ok: false,
-            error: { kind, message: message + where },
+            error: {
+              kind,
+              ...(namedCode && { code: namedCode }),
+              message: message + where,
+            },
           },
           null,
           2,
@@ -266,14 +273,24 @@ function parse(argv: string[]) {
       code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
         ? UNKNOWN_OPTION_RE.exec(messageOf(e))?.[1]
         : undefined;
-    if (raw === undefined) throw e;
+    if (raw === undefined) {
+      if (typeof code !== "string" || !code.startsWith("ERR_PARSE_ARGS"))
+        throw e;
+      throw new UsageError(
+        code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
+          ? "CR_UNKNOWN_OPTION"
+          : "CR_BAD_OPTION_VALUE",
+        messageOf(e),
+        { cause: e },
+      );
+    }
     // parseArgs names a short option in a group (-hx) without its dash.
     const flag = raw.startsWith("-") ? raw : `-${raw}`;
     // Only long names are worth a guess: any one letter is near another.
     const said = flag.startsWith("--")
       ? hint(flag.slice(2), Object.keys(OPTIONS), "--")
       : "(run crassus --help)";
-    throw new UsageError(`unknown option ${flag} ${said}`);
+    throw new UsageError("CR_UNKNOWN_OPTION", `unknown option ${flag} ${said}`);
   }
 }
 
@@ -306,7 +323,10 @@ async function run(
   }
   const [command, ...files] = positionals;
   if (!command && !values.help && wantsJson(argv))
-    throw new UsageError("no command, as crassus dead (run crassus --help)");
+    throw new UsageError(
+      "CR_MISSING_COMMAND",
+      "no command, as crassus dead (run crassus --help)",
+    );
   if (values.help || !command) {
     const { fitWidth, MEASURE } = await import("../terminal");
     io.out(fitWidth(HELP, Math.min(MEASURE, io.columns || MEASURE)));
@@ -318,6 +338,7 @@ async function run(
     cardCommand ? !isOneOf(COMPARE_FORMATS, format) : !isOneOf(FORMATS, format)
   )
     throw new UsageError(
+      "CR_BAD_OPTION_VALUE",
       `unknown format ${format} (one of ${(cardCommand ? COMPARE_FORMATS : FORMATS).join(", ")})`,
     );
   // invariant: the format was checked above, so dead and diff take it.
@@ -328,6 +349,7 @@ async function run(
     !["explain", "repro", "verify", "approve", "reduce"].includes(command)
   )
     throw new UsageError(
+      "CR_OPTION_CONFLICT",
       "--report goes with compare, bisect, explain, repro, verify, approve and reduce",
     );
   const only = values.entry ?? [];
@@ -335,7 +357,7 @@ async function run(
   const { cwd } = io;
 
   if (values["dry-run"] && !values.fix)
-    throw new UsageError("--dry-run goes with --fix");
+    throw new UsageError("CR_OPTION_CONFLICT", "--dry-run goes with --fix");
   const summaryFile = values.summary;
   const summary: Summary | undefined = summaryFile
     ? async (title, report) => {
@@ -349,18 +371,20 @@ async function run(
     : undefined;
   if (summary && (values.fix || command === "capture" || command === "usage"))
     throw new UsageError(
+      "CR_OPTION_CONFLICT",
       "--summary goes with dead, diff, snapshot-diff, compare and bisect",
     );
   if (values.confirm && command !== "diff")
-    throw new UsageError("--confirm goes with diff");
+    throw new UsageError("CR_OPTION_CONFLICT", "--confirm goes with diff");
   if (values.css && command !== "capture")
-    throw new UsageError("--css goes with capture");
+    throw new UsageError("CR_OPTION_CONFLICT", "--css goes with capture");
   if (
     (values.explain || values.visual) &&
     command !== "compare" &&
     command !== "bisect"
   )
     throw new UsageError(
+      "CR_OPTION_CONFLICT",
       command === "snapshot-diff"
         ? "--explain and --visual reopen both sides of a page, which a capture directory can't: use crassus compare"
         : "--explain and --visual go with compare and bisect",
@@ -368,12 +392,18 @@ async function run(
   // The rest of the checks that need no command's module, in the order
   // the commands would make them, so a command called wrong loads none.
   if (values.fix && command !== "dead")
-    throw new UsageError("--fix goes with dead");
+    throw new UsageError("CR_OPTION_CONFLICT", "--fix goes with dead");
   if (!IGNORE_LATER_FLAGS.has(command)) {
     if ((values["group-by"] || values["no-split"]) && command !== "bisect")
-      throw new UsageError("--group-by and --no-split go with bisect");
+      throw new UsageError(
+        "CR_OPTION_CONFLICT",
+        "--group-by and --no-split go with bisect",
+      );
     if (values["no-scope"] && command !== "compare" && command !== "bisect")
-      throw new UsageError("--no-scope goes with compare and bisect");
+      throw new UsageError(
+        "CR_OPTION_CONFLICT",
+        "--no-scope goes with compare and bisect",
+      );
     if (!COMMANDS.includes(command)) throw unknownCommand(command);
   }
   await start?.();
@@ -408,9 +438,13 @@ async function run(
       return results.some((r) => r.dead.length > 0) ? 1 : 0;
     }
     if (format !== "human" && format !== "json")
-      throw new UsageError("--fix reports as human or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "--fix reports as human or json",
+      );
     if (only.length > 0 && files.length === 0)
       throw new UsageError(
+        "CR_OPTION_CONFLICT",
         "--fix needs every stylesheet that may share sources: drop --entry",
       );
     const { fix } = await import("./fix");
@@ -454,6 +488,7 @@ async function run(
     if (files.length > 0) {
       if (files.length !== 2 || values.base)
         throw new UsageError(
+          "CR_BAD_ARGUMENTS",
           "diff takes two files (base, head), or --base <ref> with the config",
         );
       const [baseFile = "", headFile = ""] = files;
@@ -526,7 +561,10 @@ async function run(
 
   if (command === "snapshot-diff") {
     if (format !== "human" && format !== "json")
-      throw new UsageError("snapshot-diff reports as human or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "snapshot-diff reports as human or json",
+      );
     const { snapshotDiffCommand } = await import("./browser");
     return snapshotDiffCommand({ dirs: files, format, io, summary });
   }
@@ -536,13 +574,19 @@ async function run(
   }
   if (command === "explain") {
     if (format !== "human" && format !== "json")
-      throw new UsageError("explain prints human (Markdown) or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "explain prints human (Markdown) or json",
+      );
     const { explainCommand } = await import("./card-commands");
     return explainCommand({ ids: files, report: values.report, format, io });
   }
   if (command === "reduce") {
     if (format !== "human" && format !== "json")
-      throw new UsageError("reduce reports as human or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "reduce reports as human or json",
+      );
     const [{ config }, { reduceCommand }] = await Promise.all([
       loadConfig(cwd, values.config),
       import("./card-commands"),
@@ -573,7 +617,10 @@ async function run(
   }
   if (command === "bisect") {
     if (!isOneOf(COMPARE_FORMATS, format))
-      throw new UsageError("bisect reports as human, json, markdown or sarif");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "bisect reports as human, json, markdown or sarif",
+      );
     const [{ config, file }, { bisectCommand }] = await Promise.all([
       loadConfig(cwd, values.config),
       import("./bisect"),
@@ -598,7 +645,10 @@ async function run(
   }
   if (command === "compare") {
     if (!isOneOf(COMPARE_FORMATS, format))
-      throw new UsageError("compare reports as human, json, markdown or sarif");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "compare reports as human, json, markdown or sarif",
+      );
     const [{ config, file }, { compareCommand }] = await Promise.all([
       loadConfig(cwd, values.config),
       import("./browser"),
@@ -622,7 +672,10 @@ async function run(
   }
   if (command === "coverage") {
     if (format !== "human" && format !== "json")
-      throw new UsageError("coverage reports as human or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "coverage reports as human or json",
+      );
     const { config } = await loadConfig(cwd, values.config);
     const { coverageCommand } = await import("./coverage");
     return coverageCommand({ config, flags, entry: only, format, io });
@@ -634,7 +687,10 @@ async function run(
   }
   if (command === "tokens") {
     if (format !== "human" && format !== "json")
-      throw new UsageError("tokens reports as human or json");
+      throw new UsageError(
+        "CR_BAD_OPTION_VALUE",
+        "tokens reports as human or json",
+      );
     const [{ config }, { tokensCommand }] = await Promise.all([
       loadConfig(cwd, values.config),
       import("./browser"),
@@ -643,7 +699,10 @@ async function run(
   }
   if (command === "capture" || command === "usage") {
     if (format !== "human")
-      throw new UsageError(`${command} writes files; drop --format`);
+      throw new UsageError(
+        "CR_OPTION_CONFLICT",
+        `${command} writes files; drop --format`,
+      );
     const [{ config }, { captureCommand, usageCommand }] = await Promise.all([
       loadConfig(cwd, values.config),
       import("./browser"),
@@ -651,13 +710,17 @@ async function run(
     if (command === "usage") {
       if (files.length > 0)
         throw new UsageError(
+          "CR_BAD_ARGUMENTS",
           "usage takes no files (fixtures come from the config)",
         );
       return usageCommand({ config, flags, outDir: values.out, io });
     }
     const outDir = files[0] ?? values.out;
     if (!outDir || files.length > 1 || (files[0] && values.out))
-      throw new UsageError("capture takes one output directory");
+      throw new UsageError(
+        "CR_BAD_ARGUMENTS",
+        "capture takes one output directory",
+      );
     return captureCommand({
       config,
       flags,
@@ -673,6 +736,7 @@ async function run(
 
 function unknownCommand(command: string): UsageError {
   return new UsageError(
+    "CR_UNKNOWN_COMMAND",
     `unknown command ${command} ${hint(command, COMMANDS)}`,
   );
 }

@@ -22,6 +22,11 @@ export type {
   Winner,
 } from "./core/snapshot-diff";
 export {
+  CrassusError,
+  type CrassusErrorCode,
+  type CrassusErrorKind,
+} from "./core/util";
+export {
   type CompareOptions,
   compareCss,
   type Impact,

@@ -15,7 +15,7 @@ import { $ } from "bun";
 
 import { mapLimit } from "../bounded";
 import type { Config } from "../core/config";
-import { messageOf } from "../core/util";
+import { CrassusError, type CrassusErrorCode, messageOf } from "../core/util";
 import { stylesheets, UsageError } from "./project";
 import type { Sheet } from "./sources";
 
@@ -46,12 +46,14 @@ async function resolveRef(
   ref: string,
 ): Promise<{ sha: string; top: string }> {
   const top = await $`git rev-parse --show-toplevel`.cwd(cwd).quiet().nothrow();
-  if (top.exitCode !== 0) throw new UsageError(`not a git repository: ${cwd}`);
+  if (top.exitCode !== 0)
+    throw new UsageError("CR_GIT_NOT_REPO", `not a git repository: ${cwd}`);
   const sha = await $`git rev-parse --verify --quiet ${`${ref}^{commit}`}`
     .cwd(cwd)
     .quiet()
     .nothrow();
-  if (sha.exitCode !== 0) throw new UsageError(`unknown git ref: ${ref}`);
+  if (sha.exitCode !== 0)
+    throw new UsageError("CR_GIT_UNKNOWN_REF", `unknown git ref: ${ref}`);
   return { sha: sha.text().trim(), top: top.text().trim() };
 }
 
@@ -70,7 +72,8 @@ async function inCheckout<T>(
   try {
     // git reports real paths (/private/var/… on macOS, not /var/…).
     const at = relative(realpathSync(top), realpathSync(cwd));
-    if (at.startsWith("..")) throw new UsageError(`${cwd} is outside ${top}`);
+    if (at.startsWith(".."))
+      throw new UsageError("CR_GIT_NOT_REPO", `${cwd} is outside ${top}`);
     const root = resolve(dir, at);
     // The build needs the project's installed dependencies.
     const links: [string, string][] = [
@@ -96,6 +99,7 @@ function inputPaths(config: Config): string[] | undefined {
   for (const p of paths)
     if (!p || isAbsolute(p) || p === ".." || p.startsWith("../"))
       throw new UsageError(
+        "CR_CONFIG_INVALID",
         `inputs: ${JSON.stringify(p)} isn't a path inside the project`,
       );
   return paths.length > 0 ? paths : undefined;
@@ -199,7 +203,12 @@ async function writeCached(dir: string, file: string, sheets: Sheet[]) {
  * Git couldn't write the inputs out; the caller checks out the
  * commit whole.
  */
-class Unextractable extends Error {}
+class Unextractable extends CrassusError {
+  constructor(message: string) {
+    const code: CrassusErrorCode = "CR_GIT_FAILED";
+    super(code, message);
+  }
+}
 
 /** Runs `fn` in a temporary directory holding only `paths` as of `sha`. */
 async function inInputs<T>(
@@ -213,7 +222,8 @@ async function inInputs<T>(
   const index = `${dir}.index`;
   try {
     const at = relative(realpathSync(top), realpathSync(cwd));
-    if (at.startsWith("..")) throw new UsageError(`${cwd} is outside ${top}`);
+    if (at.startsWith(".."))
+      throw new UsageError("CR_GIT_NOT_REPO", `${cwd} is outside ${top}`);
     // A throwaway index, so the repository's own is left alone; the paths
     // are written as a checkout would (filters and all).
     const env = { ...process.env, GIT_INDEX_FILE: index };
@@ -260,6 +270,7 @@ export const cacheDir = (cwd: string): string =>
 const built = (ref: string, sha: string) => (e: unknown) => {
   if (e instanceof UsageError)
     throw new UsageError(
+      e.code,
       `couldn't build the base ${ref} (${sha.slice(0, 9)}): ${e.message}`,
     );
   throw e;

@@ -3,6 +3,8 @@
 // a macro.
 import path from "node:path";
 
+import { CrassusError } from "../core/util";
+
 const TRAILING_SEMICOLON_RE = /;\s*$/;
 
 export function usageDomScript(): string {
@@ -16,7 +18,10 @@ export function usageDomScript(): string {
     "--minify",
   ]);
   if (result.exitCode !== 0) {
-    throw new Error(`page bundle failed:\n${result.stderr.toString()}`);
+    throw new CrassusError(
+      "CR_INTERNAL",
+      `page bundle failed:\n${result.stderr.toString()}`,
+    );
   }
   // evaluate() takes an expression: drop the statement terminator.
   return result.stdout.toString().trim().replace(TRAILING_SEMICOLON_RE, "");
