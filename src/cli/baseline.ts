@@ -13,6 +13,7 @@ import { isAbsolute, join, normalize, relative, resolve } from "node:path";
 
 import { $ } from "bun";
 
+import { mapLimit } from "../bounded";
 import type { Config } from "../core/config";
 import { messageOf } from "../core/util";
 import { stylesheets, UsageError } from "./project";
@@ -23,6 +24,10 @@ const CACHE_VERSION = 2;
 
 /** Builds kept in the cache directory; the least recently used go first. */
 const KEEP = 32;
+
+// Files open at once: covers toolchain's 12 lockfile checks, so they
+// still all start together, and bounds the cache directory's listing.
+const OPEN_FILES = 16;
 
 const ENTRY_RE = /^(base|head)-.*\.json$/;
 const TRAILING_SLASH_RE = /\/+$/;
@@ -134,10 +139,8 @@ async function toolchain(cwd: string, top: string): Promise<string[]> {
   const files = [...new Set([cwd, top])].flatMap((dir) =>
     LOCKFILES.map((name) => ({ name, file: Bun.file(join(dir, name)) })),
   );
-  const hashes = await Promise.all(
-    files.map(async ({ name, file }) =>
-      (await file.exists()) ? [`${name}:${Bun.hash(await file.bytes())}`] : [],
-    ),
+  const hashes = await mapLimit(files, OPEN_FILES, async ({ name, file }) =>
+    (await file.exists()) ? [`${name}:${Bun.hash(await file.bytes())}`] : [],
   );
   return hashes.flat();
 }
@@ -181,13 +184,15 @@ async function writeCached(dir: string, file: string, sheets: Sheet[]) {
   const partial = `${file}.${process.pid}.tmp`;
   await Bun.write(partial, JSON.stringify(sheets));
   await rename(partial, file);
-  const kept = await Promise.all(
-    (await readdir(dir))
-      .filter((n) => ENTRY_RE.test(n))
-      .map(async (n) => ({ n, used: (await stat(join(dir, n))).mtimeMs })),
+  const kept = await mapLimit(
+    (await readdir(dir)).filter((n) => ENTRY_RE.test(n)),
+    OPEN_FILES,
+    async (n) => ({ n, used: (await stat(join(dir, n))).mtimeMs }),
   ).catch(() => []);
   const stale = kept.sort((a, b) => b.used - a.used).slice(KEEP);
-  await Promise.all(stale.map(({ n }) => rm(join(dir, n), { force: true })));
+  await mapLimit(stale, OPEN_FILES, ({ n }) =>
+    rm(join(dir, n), { force: true }),
+  );
 }
 
 /**

@@ -9,6 +9,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { mapLimit } from "../bounded";
 import { canonicalValue, propertyName } from "../core/cascade";
 import { commentEnd, stringEnd } from "../core/chars";
 import type { DeadDeclaration } from "../core/overrides";
@@ -29,6 +30,10 @@ import {
   type Sheet,
   type SourceLocation,
 } from "./sources";
+
+// Files written at once when the fix (or its undo) lands, so a fix
+// across many files doesn't open them all together.
+const OPEN_FILES = 16;
 
 const SCSS_RE = /\.(scss|sass|less)$/;
 const WS_RE = /\s/;
@@ -496,8 +501,8 @@ export async function fix(opts: {
     return report;
   }
   const write = (which: "before" | "after") =>
-    Promise.all(
-      plan.files.map((f) => Bun.write(resolve(opts.root, f.file), f[which])),
+    mapLimit(plan.files, OPEN_FILES, (f) =>
+      Bun.write(resolve(opts.root, f.file), f[which]),
     );
   await write("after");
   report.written = true;

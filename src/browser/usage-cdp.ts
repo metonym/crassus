@@ -1,3 +1,4 @@
+import { mapLimit } from "../bounded";
 import { parseStylesheet } from "../core/parse";
 import { canonicalContext, layerRanks } from "../core/placement";
 import {
@@ -23,6 +24,11 @@ import {
 import { librarySheet } from "./library";
 import type { PageUsage } from "./usage-dom";
 import type { View } from "./view";
+
+// Stylesheet text requests in flight at once: they share one tab's
+// DevTools socket, so a page with hundreds of sheets doesn't send them
+// all together.
+const SHEET_READS = 8;
 
 interface CdpRuleMatch {
   matchingSelectors: number[];
@@ -143,17 +149,17 @@ async function observePage(
     pierce: false,
   });
 
-  const texts = await Promise.all(
-    sheets
-      .filter((sheet) => sheet.origin === "regular")
-      .map(async ({ styleSheetId }) => ({
-        styleSheetId,
-        text: (
-          await view.cdp<{ text: string }>("CSS.getStyleSheetText", {
-            styleSheetId,
-          })
-        ).text,
-      })),
+  const texts = await mapLimit(
+    sheets.filter((sheet) => sheet.origin === "regular"),
+    SHEET_READS,
+    async ({ styleSheetId }) => ({
+      styleSheetId,
+      text: (
+        await view.cdp<{ text: string }>("CSS.getStyleSheetText", {
+          styleSheetId,
+        })
+      ).text,
+    }),
   );
   off();
   const library = librarySheet(texts, sheetMarker);

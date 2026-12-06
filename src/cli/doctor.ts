@@ -5,6 +5,7 @@ import { statfs } from "node:fs/promises";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
 
+import { mapLimit } from "../bounded";
 import type { Config } from "../core/config";
 import { messageOf } from "../core/util";
 import { defaultConcurrency } from "./browser";
@@ -19,6 +20,9 @@ interface Check {
 }
 
 const MB = 1024 * 1024;
+// The project's disk and the temp directory's: the limit covers both,
+// so neither waits for the other.
+const DISK_CHECKS = 2;
 const MARK = { ok: "ok   ", warn: "warn ", error: "error" };
 
 async function free(dir: string): Promise<number> {
@@ -124,9 +128,10 @@ export async function doctorCommand(opts: {
     [cwd, "the project"],
     [tmpdir(), "the temp directory"],
   ] as const;
-  const space = await Promise.all(
-    disks.map(async ([dir, label]) => ({ label, bytes: await free(dir) })),
-  );
+  const space = await mapLimit(disks, DISK_CHECKS, async ([dir, label]) => ({
+    label,
+    bytes: await free(dir),
+  }));
   for (const { label, bytes } of space) {
     add(
       bytes < 512 * MB ? "error" : bytes < 2048 * MB ? "warn" : "ok",

@@ -2,12 +2,17 @@ import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { mapLimit } from "../bounded";
 import type { Config, Stylesheets } from "../core/config";
 import { messageOf } from "../core/util";
 import { UsageError } from "./args";
 import { readStylesheet, type Sheet } from "./sources";
 
 export { isOneOf, nearest, UsageError } from "./args";
+
+// Stylesheets read at once, so a long list of files doesn't open them
+// all together.
+const OPEN_FILES = 16;
 
 /** `file` as the project at `cwd` names it; absolute when it's outside. */
 export function shownPath(cwd: string, file: string): string {
@@ -71,13 +76,11 @@ const readSheet = async (
 });
 
 export function filesAsSheets(cwd: string, files: string[]): Promise<Sheet[]> {
-  return Promise.all(
-    files.map(async (f) => {
-      const path = resolve(cwd, f);
-      if (!existsSync(path)) throw new UsageError(`no such file: ${f}`);
-      return readSheet(f, path, cwd);
-    }),
-  );
+  return mapLimit(files, OPEN_FILES, async (f) => {
+    const path = resolve(cwd, f);
+    if (!existsSync(path)) throw new UsageError(`no such file: ${f}`);
+    return readSheet(f, path, cwd);
+  });
 }
 
 const compiledSheets = (
@@ -147,16 +150,14 @@ async function configuredSheets(
       : Array.isArray(config.css)
         ? config.css.map((p) => [p, p])
         : Object.entries(config.css);
-  return Promise.all(
-    named.map(([name, p]) => {
-      const path = resolve(root, p);
-      if (!existsSync(path))
-        throw new UsageError(
-          `${p} doesn't exist${config.build ? ` after \`${config.build}\`` : ""}`,
-        );
-      return readSheet(name, path, root);
-    }),
-  );
+  return mapLimit(named, OPEN_FILES, async ([name, p]) => {
+    const path = resolve(root, p);
+    if (!existsSync(path))
+      throw new UsageError(
+        `${p} doesn't exist${config.build ? ` after \`${config.build}\`` : ""}`,
+      );
+    return readSheet(name, path, root);
+  });
 }
 
 /**

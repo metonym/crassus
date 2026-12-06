@@ -228,6 +228,7 @@ async function runPool<J, R>(
   const errors: unknown[] = [];
   const views = Array.from({ length: Math.min(size, jobs.length) }, makeView);
   try {
+    // eslint-disable-next-line no-restricted-syntax -- one loop per view, and there are at most `size` views
     await Promise.all(
       views.map(async (view, slot) => {
         while (errors.length === 0 && next < jobs.length) {

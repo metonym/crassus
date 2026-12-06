@@ -1,5 +1,6 @@
 // Drives src/page/usage-dom.ts; rule alignment and cascade order are
 // in src/core/align.ts.
+import { mapLimit } from "../bounded";
 import {
   alignRules,
   cascadeOrder,
@@ -14,6 +15,10 @@ import { usageDomScript } from "./page-script" with { type: "macro" };
 import type { View } from "./view";
 
 const PAGE_SCRIPT = usageDomScript();
+
+// Stylesheet fetches in flight: as many sockets as a browser opens to
+// one host, so a page with hundreds of sheets doesn't open one each.
+const SHEET_FETCHES = 6;
 
 export interface DomPageStats {
   elements: number;
@@ -44,12 +49,10 @@ export async function processPageDom(
     `window.__crDom.sheets(${JSON.stringify(sheetMarker)})`,
   );
   const library = librarySheet(
-    await Promise.all(
-      sheets.map(async (s) => ({
-        i: s.i,
-        text: s.href ? await (await fetch(s.href)).text() : s.inline,
-      })),
-    ),
+    await mapLimit(sheets, SHEET_FETCHES, async (s) => ({
+      i: s.i,
+      text: s.href ? await (await fetch(s.href)).text() : s.inline,
+    })),
     sheetMarker,
   );
   if (!library) return { observed: 0 };
