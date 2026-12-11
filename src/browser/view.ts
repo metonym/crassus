@@ -143,13 +143,23 @@ export const View: new (opts: ViewOptions) => View = class implements View {
   async #ensurePage(): Promise<void> {
     if (this.#navigated) return;
     await this.#view.navigate("about:blank");
+    await this.#opened();
+  }
+
+  // Bun starts Chrome at a view's first navigation, on a profile it
+  // never removes. The reaper loads then, not at startup.
+  async #opened(): Promise<void> {
+    if (this.#navigated) return;
     this.#navigated = true;
+    if (this.engine !== "chrome") return;
+    const { reapViewProfiles } = await import("../reaper");
+    reapViewProfiles();
   }
 
   navigate(url: string): Promise<void> {
     return this.#run(async () => {
       await this.#view.navigate(url);
-      this.#navigated = true;
+      await this.#opened();
     });
   }
 
