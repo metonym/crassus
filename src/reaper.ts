@@ -15,13 +15,24 @@
 // argument, so `ps` shows which profile it guards and a check for
 // leftover processes can tell it from a leak; it names the profile after
 // a space, not an `=`, so it never matches itself.
+//
+// Chrome also makes a folder in its temporary folder for its singleton
+// socket (`com.google.Chrome.*` on macOS), which the profile links to
+// and only a clean exit removes: a Mac kept 25,492 of them. The shell
+// removes the socket and cookie the link names, then their folder only
+// if that leaves it empty.
 const REAP = `trap '' INT TERM HUP
 read _
 name="=[^ ]*$(basename "$1")"
 pkill -9 -f -- "$name"
 i=0
 while pgrep -f -- "$name" >/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
-rm -rf "$1"`;
+socket=$(readlink "$1/SingletonSocket")
+rm -rf "$1"
+case "$socket" in /*/SingletonSocket)
+  rm -f "$socket" "\${socket%/*}/SingletonCookie"
+  rmdir "\${socket%/*}";;
+esac`;
 
 // A process of its own, since a SIGKILL runs none of this one's code;
 // `end()` has it reap at once, for a caller done with its Chrome
