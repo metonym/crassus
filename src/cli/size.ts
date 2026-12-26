@@ -16,7 +16,13 @@ export async function sizeOf(css: string): Promise<Size> {
   try {
     const file = join(dir, "in.css");
     await Bun.write(file, css);
-    const out = await Bun.build({ entrypoints: [file], minify: true });
+    // External, since the files a `url()` or `@import` names aren't here
+    // to resolve.
+    const out = await Bun.build({
+      entrypoints: [file],
+      minify: true,
+      external: ["*"],
+    });
     if (!out.success)
       throw new CrassusError("CR_INTERNAL", out.logs.join("\n"));
     const [output] = out.outputs;
