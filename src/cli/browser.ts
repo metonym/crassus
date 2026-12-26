@@ -594,6 +594,12 @@ export function comparer(opts: {
       }
       built ??= fixturePages(cwd, browser, flags);
       const { path, fixtures: all } = await built;
+      const gone = only?.filter((f) => !all.includes(f)) ?? [];
+      if (gone.length > 0)
+        throw new UsageError(
+          "CR_NOT_FOUND",
+          `no fixture page ${gone.join(", ")} to compare`,
+        );
       const fixtures = only ? all.filter((f) => only.includes(f)) : all;
       const { compareCss } = await import("../browser/compare");
       const diff = await compareCss({
