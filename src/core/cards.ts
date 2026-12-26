@@ -223,8 +223,9 @@ interface Slot {
   commits: Map<string, string>;
   changes: Map<string, CardChange>;
   elements: Map<string, CardElement>;
-  bases: Set<string>;
-  heads: Set<string>;
+  /** By `winnerKey`: null where nothing set the property. */
+  bases: Map<string, Winner | null>;
+  heads: Map<string, Winner | null>;
   tokens?: {
     detached: number;
     retokened: number;
@@ -267,8 +268,8 @@ export function buildCards(
         commits: new Map(),
         changes: new Map(),
         elements: new Map(),
-        bases: new Set(),
-        heads: new Set(),
+        bases: new Map(),
+        heads: new Map(),
       };
       slots.set(key, slot);
     }
@@ -279,8 +280,8 @@ export function buildCards(
     for (const commit of run.commits ?? [])
       slot.commits.set(commit.sha, commit.subject);
     if (explained) {
-      slot.bases.add(winnerKey(explained.base));
-      slot.heads.add(winnerKey(explained.head));
+      slot.bases.set(winnerKey(explained.base), explained.base);
+      slot.heads.set(winnerKey(explained.head), explained.head);
     }
     const token = tokenChangeOf(page.tokens, path, c);
     if (token) {
@@ -471,7 +472,7 @@ function toCard(slot: Slot): Card {
   const cause = slot.cause;
   // Winners every element shares, worth naming.
   const other = (side: "bases" | "heads") =>
-    slot[side].size === 1 ? [...slot[side]][0] : undefined;
+    slot[side].size === 1 ? [...slot[side].values()][0] : undefined;
   const props = list(properties);
   const rule = cause.rule;
   // A rule matched through several of its selectors is named by them all.
@@ -497,7 +498,7 @@ function toCard(slot: Slot): Card {
   if (cause.kind === "lost" && rule) {
     const instead = other("heads");
     const { add, values } = restore();
-    title = `\`${named}\` (${loc(rule)}) no longer sets ${props}${instead ? (instead === "none" ? "; nothing does now" : `; \`${instead.split("@")[0]}\` wins instead`) : ""}`;
+    title = `\`${named}\` (${loc(rule)}) no longer sets ${props}${instead ? `; \`${instead.list ?? instead.selector}\` wins instead` : instead === null ? "; nothing does now" : ""}`;
     fix = {
       text: `\`${named}\` (${loc(rule)}) set ${props} on these elements and no longer applies. If that's not intended, restore it for them: ${values}.`,
       ...target,
@@ -514,7 +515,7 @@ function toCard(slot: Slot): Card {
     };
   } else if (cause.kind === "won" && rule) {
     const over = other("bases");
-    title = `\`${named}\` (${loc(rule)}) now sets ${props}${over && over !== "none" ? ` over \`${over.split("@")[0]}\`` : ""}`;
+    title = `\`${named}\` (${loc(rule)}) now sets ${props}${over ? ` over \`${over.list ?? over.selector}\`` : ""}`;
     fix = {
       text: `\`${named}\` now wins ${props} on these elements. If it shouldn't, narrow its selector or lower its specificity below what won before.`,
       ...target,
