@@ -98,6 +98,8 @@ const NTH_OF_SPLIT_RE = /\s+of\s+/i;
 const WS_RE = /\s/;
 const WS_RUN_RE = /\s+/g;
 const ASCII_START_RE = /^[a-z]/i;
+// WebKit matches SVG's names (`foreignObject`) in their own case only.
+const SVG_NAME_RE = /^[a-z]+[A-Z]/;
 const HEX_ESCAPE_END_RE = /\\[0-9a-f]{1,6}$/i;
 
 const isLetter = (c: number) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
@@ -279,7 +281,10 @@ export function parseComplex(text: string): Complex {
         }
         parts.push({
           t: "type",
-          name: ASCII_START_RE.test(name) ? name.toLowerCase() : name,
+          name:
+            ASCII_START_RE.test(name) && !SVG_NAME_RE.test(name)
+              ? name.toLowerCase()
+              : name,
         });
       } else {
         // Keyframe selectors (`50%`) and anything unexpected.
