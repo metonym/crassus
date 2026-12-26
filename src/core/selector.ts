@@ -98,8 +98,11 @@ const NTH_OF_SPLIT_RE = /\s+of\s+/i;
 const WS_RE = /\s/;
 const WS_RUN_RE = /\s+/g;
 const ASCII_START_RE = /^[a-z]/i;
+const HEX_ESCAPE_END_RE = /\\[0-9a-f]{1,6}$/i;
 
 const isLetter = (c: number) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+const isHexDigit = (c: number) =>
+  (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
 const isIdentChar = (c: number) =>
   isLetter(c) ||
   (c >= 48 && c <= 57) ||
@@ -177,13 +180,22 @@ export function parseComplex(text: string): Complex {
 
   const readIdent = (): string => {
     const start = i;
+    let end = i;
     while (i < n) {
       const c = text.charCodeAt(i);
-      if (c === BACKSLASH) i += 2;
-      else if (isIdentChar(c)) i++;
+      if (c === BACKSLASH) {
+        const hex = ++i;
+        while (i < hex + 6 && isHexDigit(text.charCodeAt(i))) i++;
+        if (i === hex) end = ++i;
+        else {
+          end = i;
+          // This space ends the escape: it isn't a combinator.
+          if (isWs(text.charCodeAt(i))) i++;
+        }
+      } else if (isIdentChar(c)) end = ++i;
       else break;
     }
-    return text.slice(start, i);
+    return text.slice(start, end);
   };
 
   /**
@@ -503,10 +515,12 @@ export function specificity(sel: Complex): Specificity {
 
 export function serialize(sel: Complex): string {
   let out = serializeCompound(sel.compounds[0] ?? { parts: [] });
-  for (let i = 1; i < sel.compounds.length; i++)
-    out +=
-      sel.combinators[i - 1] +
-      serializeCompound(sel.compounds[i] ?? { parts: [] });
+  for (let i = 1; i < sel.compounds.length; i++) {
+    const combinator = sel.combinators[i - 1];
+    // A hex escape takes the first space after it.
+    if (combinator === " " && HEX_ESCAPE_END_RE.test(out)) out += " ";
+    out += combinator + serializeCompound(sel.compounds[i] ?? { parts: [] });
+  }
   return out;
 }
 
