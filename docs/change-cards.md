@@ -78,7 +78,8 @@ Then, for one card:
   (161 tries, 5.8 s).
 - `crassus verify <id>` compares the report's base stylesheet with the
   project's current one on the card's pages,
-  says per property whether its elements match base again,
+  says per property whether its elements match base again
+  (with `--tokens`, whether they follow the same tokens too),
   and exits 0 once they all do.
 
 ## Approving a change

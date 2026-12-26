@@ -210,10 +210,14 @@ export async function verifyCommand(opts: {
       const c = changes.find(
         (x) => x.property === property || x.aliases?.includes(property),
       );
-      if (!c) continue;
+      const token = page?.tokens?.[el.path]?.[property];
+      const how = c
+        ? `${c.before} -> ${c.after}`
+        : token &&
+          `${token.base.join(", ")} -> ${token.head.join(", ") || "none"}`;
+      if (!how) continue;
       differs = true;
       const by = still.get(property) ?? new Map<string, number>();
-      const how = `${c.before} -> ${c.after}`;
       by.set(how, (by.get(how) ?? 0) + 1);
       still.set(property, by);
     }
