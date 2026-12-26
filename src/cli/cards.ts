@@ -3,7 +3,7 @@
 // summary, Markdown and SARIF. The model is `src/core/cards.ts`.
 import { existsSync } from "node:fs";
 import { mkdir, statfs } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 import { $ } from "bun";
 
@@ -64,7 +64,10 @@ export async function attachSources(
     };
   },
 ): Promise<void> {
-  const remote = await githubUrl(opts.cwd);
+  const [remote, prefix] = await Promise.all([
+    githubUrl(opts.cwd),
+    gitPrefix(opts.cwd),
+  ]);
   for (const card of report.cards) {
     const rule = card.cause.rule;
     const line = rule?.line;
@@ -73,7 +76,7 @@ export async function attachSources(
     const sha = opts.shas?.(card)[side];
     /* eslint-disable no-await-in-loop -- a few cards, one read each */
     const text = sha
-      ? await $`git show ${`${sha}:${rule.sheet}`}`
+      ? await $`git show ${`${sha}:./${rule.sheet}`}`
           .cwd(opts.cwd)
           .quiet()
           .nothrow()
@@ -96,13 +99,20 @@ export async function attachSources(
       ...(excerpt && { excerpt }),
       vscode: `vscode://file/${resolve(opts.cwd, rule.sheet)}:${line}`,
       ...(remote &&
-        sha && { github: `${remote}/blob/${sha}/${rule.sheet}#L${line}` }),
+        sha && {
+          github: `${remote}/blob/${sha}/${posix.join(prefix, rule.sheet)}#L${line}`,
+        }),
     };
   }
 }
 
 const SSH_RE = /^git@([^:]+):(.+?)(?:\.git)?$/;
 const HTTPS_RE = /^https:\/\/(github\.com\/.+?)(?:\.git)?$/;
+
+async function gitPrefix(cwd: string): Promise<string> {
+  const r = await $`git rev-parse --show-prefix`.cwd(cwd).quiet().nothrow();
+  return r.exitCode === 0 ? r.text().trim() : "";
+}
 
 async function githubUrl(cwd: string): Promise<string | null> {
   const r = await $`git remote get-url origin`.cwd(cwd).quiet().nothrow();
