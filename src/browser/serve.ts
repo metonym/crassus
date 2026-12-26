@@ -57,6 +57,7 @@ export function serveFixtures(
   };
   const server = Bun.serve({
     port: 0,
+    hostname: "localhost",
     async fetch(req) {
       const u = new URL(req.url);
       const pathname = decodeURIComponent(u.pathname);
@@ -69,7 +70,8 @@ export function serveFixtures(
             headers: { "content-type": "text/css" },
           },
         );
-      const file = Bun.file(path.join(dir, pathname));
+      // Normalized while absolute, a decoded `..%2f` can't climb out of `dir`.
+      const file = Bun.file(path.join(dir, path.normalize(pathname)));
       if (!(await file.exists()))
         return new Response("not found", { status: 404 });
       const attr = u.searchParams.get("cr-attr");
