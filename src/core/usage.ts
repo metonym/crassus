@@ -168,8 +168,10 @@ export function createAggregate(): UsageAggregate {
   };
 }
 
+// compat: Chrome's `@supports` text collapses the spaces in a string too,
+// so the key does, whichever engine matched the rule.
 const ruleKey = (r: { context: string; selector: string }): string =>
-  `${r.context}\0${r.selector}`;
+  `${r.context && normalizeContext(r.context)}\0${r.selector}`;
 const declKey = (r: MatchedRule, d: Declaration): string =>
   `${r.context}\0${r.selector}\0${d.property}\0${d.value}\0${d.important}`;
 const ruleLabel = (r: MatchedRule): string =>
@@ -275,7 +277,7 @@ export function inventoryFromRules(
   return rules.map((r) => {
     const entries = [...r.decls];
     return {
-      context: normalizeContext(r.context),
+      context: r.context,
       selector: r.selector,
       declText: entries.map(([p, v]) => `${p}: ${v}`).join("; "),
       bytes: entries.reduce(
