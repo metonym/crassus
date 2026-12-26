@@ -369,7 +369,11 @@ async function run(
         );
       }
     : undefined;
-  if (summary && (values.fix || command === "capture" || command === "usage"))
+  if (
+    summary &&
+    (values.fix ||
+      !["dead", "diff", "snapshot-diff", "compare", "bisect"].includes(command))
+  )
     throw new UsageError(
       "CR_OPTION_CONFLICT",
       "--summary goes with dead, diff, snapshot-diff, compare and bisect",
