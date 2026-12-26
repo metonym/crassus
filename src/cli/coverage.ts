@@ -2,6 +2,7 @@
 // fixtures, per declaration at its source line, per file and component.
 import type { RuleCoverage } from "../browser/coverage";
 import { alignRules, libraryRules } from "../core/align";
+import { propertyName } from "../core/cascade";
 import type { Config } from "../core/config";
 import { defaultComponentOf } from "../core/diff";
 import { locator } from "../core/parse";
@@ -77,7 +78,7 @@ function declarationCoverage(
     const covered = new Set(rule.covered);
     let example: string | undefined;
     for (const d of source.decls) {
-      const property = d.property.toLowerCase();
+      const property = propertyName(d.property);
       const longhands = SHORTHANDS[property] ?? [property];
       const status: CoverageStatus = !rule.held
         ? "condition never holds"
