@@ -25,10 +25,13 @@ const key = (u: Unit) =>
 
 const KEYFRAMES_RE = /^@(?:-[a-z]+-)?keyframes /;
 
+// Only before an `@`, since a ratio has a slash too: `16 / 9`.
+const CONTEXT_JOIN_RE = / \/ (?=@)/;
+
 function contextsOf(r: Rule): string[] {
-  const out = r.context ? r.context.split(" / ") : [];
+  const out = r.context ? r.context.split(CONTEXT_JOIN_RE) : [];
   if (r.layer) out.push(`@layer ${r.layer}`);
-  if (r.scope) out.push(...r.scope.split(" / "));
+  if (r.scope) out.push(...r.scope.split(CONTEXT_JOIN_RE));
   return out;
 }
 
