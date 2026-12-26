@@ -15,7 +15,7 @@ import { $ } from "bun";
 
 import { mapLimit } from "../bounded";
 import type { Config } from "../core/config";
-import { CrassusError, type CrassusErrorCode, messageOf } from "../core/util";
+import { CrassusError, messageOf } from "../core/util";
 import { stylesheets, UsageError } from "./project";
 import type { Sheet } from "./sources";
 
@@ -57,6 +57,12 @@ async function resolveRef(
   return { sha: sha.text().trim(), top: top.text().trim() };
 }
 
+// A ShellError's own message is only the exit code.
+const gitFailed = (e: unknown): never => {
+  const words = e instanceof $.ShellError ? e.stderr.toString().trim() : "";
+  throw new CrassusError("CR_GIT_FAILED", words || messageOf(e));
+};
+
 /**
  * Runs `fn` in a temporary detached worktree of `sha`, at `cwd`'s place
  * in it.
@@ -68,8 +74,11 @@ async function inCheckout<T>(
   fn: (root: string) => Promise<T>,
 ): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "crassus-base-"));
-  await $`git worktree add --detach --quiet ${dir} ${sha}`.cwd(top).quiet();
   try {
+    await $`git worktree add --detach --quiet ${dir} ${sha}`
+      .cwd(top)
+      .quiet()
+      .catch(gitFailed);
     // git reports real paths (/private/var/… on macOS, not /var/…).
     const at = relative(realpathSync(top), realpathSync(cwd));
     if (at.startsWith(".."))
@@ -199,17 +208,6 @@ async function writeCached(dir: string, file: string, sheets: Sheet[]) {
   );
 }
 
-/**
- * Git couldn't write the inputs out; the caller checks out the
- * commit whole.
- */
-class Unextractable extends CrassusError {
-  constructor(message: string) {
-    const code: CrassusErrorCode = "CR_GIT_FAILED";
-    super(code, message);
-  }
-}
-
 /** Runs `fn` in a temporary directory holding only `paths` as of `sha`. */
 async function inInputs<T>(
   cwd: string,
@@ -234,7 +232,7 @@ async function inInputs<T>(
         .env(env)
         .quiet();
     } catch (e) {
-      throw new Unextractable(messageOf(e));
+      gitFailed(e);
     }
     const root = resolve(dir, at);
     const links: [string, string][] = [
