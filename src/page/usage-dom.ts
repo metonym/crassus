@@ -68,12 +68,6 @@ function resolvedSelectors(): string[] {
 
 const CSS_ESCAPE_RE = /\\([0-9a-fA-F]{1,6}\s?|[\s\S])/g;
 const HEX_ESCAPE_RE = /^[0-9a-fA-F]+\s?$/;
-const PAREN_GROUP_RE = /\((?:[^()]|\([^()]*\))*\)/g;
-const ATTRIBUTE_RE = /\[[^\]]*\]/g;
-const IDENT = "((?:\\\\[\\s\\S]|[\\w\\u0080-\\uffff-])+)";
-const ID_RE = new RegExp(`#${IDENT}`);
-const CLASS_RE = new RegExp(`\\.${IDENT}`);
-const TAG_RE = /^([a-zA-Z][\w-]*)/;
 const REDUCED_MOTION_RE = /prefers-reduced-motion/;
 const NO_PREFERENCE_RE = /no-preference/;
 const TRAILING_COMBINATOR_RE = /[\s>+~]$/;
@@ -85,35 +79,18 @@ function unescapeIdent(s: string): string {
   );
 }
 
-function rightmostStart(sel: string): number {
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < sel.length; i++) {
-    const c = sel[i];
-    if (c === "\\") {
-      i++;
-      continue;
-    }
-    if (c === "(" || c === "[") depth++;
-    else if (c === ")" || c === "]") depth--;
-    else if (depth === 0 && (c === " " || c === ">" || c === "+" || c === "~"))
-      start = i + 1;
-  }
-  return start;
-}
-
+// Under one name its element must have: an id, else a class, else the tag.
 function bucketKey(host: string): string {
-  const compound = host
-    .slice(rightmostStart(host))
-    .replace(PAREN_GROUP_RE, "")
-    .replace(ATTRIBUTE_RE, "");
-  const id = ID_RE.exec(compound);
-  if (id?.[1]) return `#${unescapeIdent(id[1])}`;
-  const cls = CLASS_RE.exec(compound);
-  if (cls?.[1]) return `.${unescapeIdent(cls[1])}`;
-  const tag = TAG_RE.exec(compound);
-  if (tag?.[1]) return tag[1].toLowerCase();
-  return "*";
+  const parts = parseComplex(host).compounds.at(-1)?.parts ?? [];
+  let key = "*";
+  for (const p of parts) {
+    if (p.t === "id") return `#${unescapeIdent(p.name)}`;
+    if (p.t === "class" && !key.startsWith("."))
+      key = `.${unescapeIdent(p.name)}`;
+    else if (p.t === "type" && key === "*")
+      key = unescapeIdent(p.name).toLowerCase();
+  }
+  return key;
 }
 
 function collectRules(
@@ -322,7 +299,7 @@ const api: UsageDomApi = {
       };
       if (el.id) add(`#${el.id}`);
       for (const c of Array.from(el.classList)) add(`.${c}`);
-      add(el.localName);
+      add(el.localName.toLowerCase());
       add("*");
       const byKind: Map<number, number[]>[] = [
         new Map<number, number[]>(),
