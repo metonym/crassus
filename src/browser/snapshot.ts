@@ -38,8 +38,8 @@ const CR_HELPERS = `
       const visit = (list) => {
         for (let i = list.length - 1; i >= 0; i--) {
           const r = list[i];
-          if (r instanceof CSSStyleRule) fn(r, list, i);
-          else if (r.cssRules) visit(r.cssRules);
+          if (r instanceof CSSStyleRule) fn(r);
+          if (r.cssRules) visit(r.cssRules);
         }
       };
       for (const sheet of document.styleSheets) {
