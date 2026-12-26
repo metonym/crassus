@@ -96,12 +96,11 @@ const flipMessage = (f: FlipFinding, review: boolean) =>
 const confirmedOrUnchecked = (f: FlipFinding) =>
   !f.confirmed || f.confirmed.verdict === "confirmed";
 
+// Checked in Chrome, one never seen or that changes nothing is dropped.
+const kept = (f: FlipFinding) =>
+  confirmedOrUnchecked(f) || f.confirmed?.verdict === "unsynthesized";
+
 function diffFindings(results: DiffResult[]): Finding[] {
-  // Confirmed in Chrome, the dropped ones aren't findings.
-  const kept = (f: FlipFinding) =>
-    !f.confirmed ||
-    f.confirmed.verdict === "confirmed" ||
-    f.confirmed.verdict === "unsynthesized";
   return results.flatMap(({ entry, flips, moveFlips }) => [
     ...flips.filter(kept).map((f) => ({
       rule: "cascade-flip" as const,
@@ -329,36 +328,36 @@ function diffHuman(
       ),
     );
     const checked = r.flips.some((f) => f.confirmed);
-    const kept = r.flips.filter(confirmedOrUnchecked);
     section(
       red(
         checked
           ? "CASCADE FLIPS confirmed in Chrome: the value changes on an element both rules match"
           : "CASCADE FLIPS: winner changed against a co-matchable rule (heuristic; confirm with a computed-style snapshot or --confirm)",
       ),
-      kept.map(flipLines),
+      r.flips.filter(confirmedOrUnchecked).map(flipLines),
     );
-    if (checked) {
-      const by = (v: string) =>
-        r.flips.filter((f) => f.confirmed?.verdict === v);
-      section(
-        yellow(
-          "unconfirmed: no element could be built that both rules match (review)",
+    section(
+      yellow(
+        "unconfirmed: no element could be built that both rules match (review)",
+      ),
+      r.flips
+        .filter((f) => f.confirmed?.verdict === "unsynthesized")
+        .map(flipLines),
+    );
+    const count = (v: string) =>
+      [...r.flips, ...r.moveFlips].filter((f) => f.confirmed?.verdict === v)
+        .length;
+    const never = count("never seen");
+    const same = count("no change");
+    if (never + same)
+      lines.push(
+        "",
+        dim(
+          `${never + same} flip(s) dropped: ${never} pair rules no fixture element carries together, ${same} change nothing in Chrome.`,
         ),
-        by("unsynthesized").map(flipLines),
       );
-      const never = by("never seen").length;
-      const same = by("no change").length;
-      if (never + same)
-        lines.push(
-          "",
-          dim(
-            `${never + same} flip(s) dropped: ${never} pair rules no fixture element carries together, ${same} change nothing in Chrome.`,
-          ),
-        );
-    }
     const byRule = new Map<RuleRef, FlipFinding[]>();
-    for (const f of r.moveFlips) pushTo(byRule, f.rule, f);
+    for (const f of r.moveFlips.filter(kept)) pushTo(byRule, f.rule, f);
     section(
       yellow(
         "order-tie flips from moved rules (review; confirm with a computed-style snapshot)",
