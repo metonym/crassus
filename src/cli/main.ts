@@ -378,6 +378,14 @@ async function run(
       "CR_OPTION_CONFLICT",
       "--summary goes with dead, diff, snapshot-diff, compare and bisect",
     );
+  if (
+    format !== "human" &&
+    ["approve", "doctor", "repro", "verify"].includes(command)
+  )
+    throw new UsageError(
+      "CR_OPTION_CONFLICT",
+      `${command} prints text; drop --${values.json ? "json" : "format"}`,
+    );
   if (values.confirm && command !== "diff")
     throw new UsageError("CR_OPTION_CONFLICT", "--confirm goes with diff");
   if (values.css && command !== "capture")

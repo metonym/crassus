@@ -109,7 +109,8 @@ for scripts that read it.
 The version goes up when a field is dropped or retyped,
 not when one is added.
 `explain` prints the card as `report.json` holds it,
-and `reduce` its edits.
+and `reduce` its edits; `doctor`, `verify`,
+`approve` and `repro` print text, and refuse it.
 An error prints as JSON on stdout
 too:
 `{ "schema": 1, "schemaVersion": 1, "ok": false, "error": { "kind": "usage", "code": "CR_UNKNOWN_OPTION", "message": "…" } }`.

@@ -87,7 +87,9 @@ crassus doctor
 ```
 
 With `--json`, every command that reports prints one JSON document with
-a `schemaVersion`, and an error
+a `schemaVersion`
+(`doctor`, `verify`, `approve` and `repro` print text, and refuse it),
+and an error
 prints
 `{ "schemaVersion": 1, "ok": false, "error": { "kind", "code", "message" } }`.
 In GitHub Actions, `--format github` puts each finding on the PR diff at
