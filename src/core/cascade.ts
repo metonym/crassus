@@ -219,15 +219,21 @@ export function parseRules(css: string, positions = false): Rule[] {
     if (!rule) continue;
     const { selectors, decls: list, context, layer, scope } = rule;
     const decls = new Map<string, string>();
-    // A repeated property keeps its first position and its last value.
+    // The last of a repeated property's declarations holds, at its place,
+    // unless an earlier one is `!important` and it isn't.
     const pairs: string[] = [];
     let repeated = false;
     for (let k = 0; k < list.length; k++) {
       const d = list[k];
       if (!d) continue;
-      const prop = d.property.toLowerCase();
+      const prop = propertyName(d.property);
       const value = canonicalValue(d.raw, d.important, d.property);
-      if (decls.has(prop)) repeated = true;
+      const earlier = decls.get(prop);
+      if (earlier !== undefined) {
+        if (!d.important && isImportant(earlier)) continue;
+        repeated = true;
+        decls.delete(prop);
+      }
       decls.set(prop, value);
       pairs.push(`${prop}:${value}`);
     }
@@ -346,18 +352,19 @@ export function conflictingProps(a: Rule, b: Rule): string[] {
   return out;
 }
 
-const important = (rule: Rule, prop: string): boolean =>
-  rule.decls.get(prop)?.endsWith("!important") ?? false;
+const isImportant = (value: string | undefined): boolean =>
+  value?.endsWith("!important") ?? false;
 
 /**
- * Whether `a` beats `b` for a shared property on an element both match.
+ * Whether `a` beats `b` for a property from `conflictingProps(a, b)` on
+ * an element both match.
  * Scoped beats unscoped; between two scopes proximity depends on the DOM,
  * so order decides.
  */
 export function wins(a: Rule, b: Rule, prop: string): boolean {
-  const base = prop.split("~")[0] ?? prop;
-  const ia = important(a, base);
-  const ib = important(b, base);
+  const [pa = prop, pb = pa] = prop.split("~");
+  const ia = isImportant(a.decls.get(pa));
+  const ib = isImportant(b.decls.get(pb));
   if (ia !== ib) return ia;
   if (a.layerRank !== b.layerRank)
     return ia ? a.layerRank < b.layerRank : a.layerRank > b.layerRank;
