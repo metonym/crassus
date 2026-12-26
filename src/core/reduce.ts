@@ -3,7 +3,7 @@
 // subset of them applied to base as CSS, and ddmin (Zeller and
 // Hildebrandt) to find a 1-minimal subset that still reproduces an effect.
 import { parseRules, type Rule } from "./cascade";
-import { type Node, parseStylesheet } from "./parse";
+import { locator, type Node, parseStylesheet, unprefixed } from "./parse";
 
 /** One declaration where it sits: what a stylesheet is, in order. */
 export interface Unit {
@@ -20,8 +20,7 @@ export interface Unit {
 }
 
 const key = (u: Unit) =>
-  u.block ??
-  `${u.contexts.join(" / ")}\0${u.selector}\0${u.property}\0${u.value}`;
+  `${u.contexts.join(" / ")}\0${u.block ?? `${u.selector}\0${u.property}\0${u.value}`}`;
 
 const KEYFRAMES_RE = /^@(?:-[a-z]+-)?keyframes /;
 
@@ -40,21 +39,35 @@ function contextsOf(r: Rule): string[] {
  * style rules.
  */
 export function cssUnits(css: string): { prelude: string; units: Unit[] } {
+  const nodes = parseStylesheet(css);
   const units: Unit[] = [];
-  const frames = new Map<string, Unit>();
+  // One unit per block: browsers replace a @keyframes with a later one of
+  // the same name whole, never merge the two.
+  const blocks = keyframesOf(nodes).map(locator(css));
+  const frames = new Map<number, { name: string; unit: Unit }>();
   for (const r of parseRules(css, true)) {
     const contexts = contextsOf(r);
     const keyframes = contexts.find((c) => KEYFRAMES_RE.test(c));
     if (keyframes) {
-      // A later @keyframes of the same name replaces the earlier one whole.
-      let u = frames.get(keyframes);
-      if (!u) {
-        u = { contexts: [], selector: "", property: "", value: "", block: "" };
-        frames.set(keyframes, u);
-        units.push(u);
+      const { line = 0, column = 0 } = r.loc ?? {};
+      const at = blocks.findLastIndex(
+        (b) => b.line < line || (b.line === line && b.column < column),
+      );
+      let frame = frames.get(at);
+      if (!frame) {
+        const unit = {
+          contexts: contexts.filter((c) => c !== keyframes),
+          selector: "",
+          property: "",
+          value: "",
+          block: "",
+        };
+        frame = { name: keyframes, unit };
+        frames.set(at, frame);
+        units.push(unit);
       }
       const decls = [...r.decls].map(([p, v]) => `${p}: ${v}`).join("; ");
-      u.block = `${u.block}${r.selector} { ${decls} }`;
+      frame.unit.block += `${r.selector} { ${decls} }`;
       continue;
     }
     for (const [property, value] of r.decls)
@@ -66,9 +79,18 @@ export function cssUnits(css: string): { prelude: string; units: Unit[] } {
         ...(r.loc && { line: r.loc.line }),
       });
   }
-  for (const [name, u] of frames) u.block = `${name} { ${u.block} }`;
-  return { prelude: prelude(parseStylesheet(css)), units };
+  for (const { name, unit } of frames.values())
+    unit.block = `${name} { ${unit.block} }`;
+  return { prelude: prelude(nodes), units };
 }
+
+const keyframesOf = (nodes: Node[]): number[] =>
+  nodes.flatMap((n) => {
+    if (n.kind === "rule") return [];
+    return unprefixed(n.name) === "keyframes"
+      ? [n.start]
+      : keyframesOf(n.rules ?? []);
+  });
 
 // At-rules other than group rules: `@import`, `@font-face`, `@property`,
 // `@layer` statements, …; first, as they come.
@@ -156,8 +178,7 @@ export function diffUnits(a: Unit[], b: Unit[]): Step[] {
 
 /** One unit as CSS: its declaration in its own rule, in its contexts. */
 export function serializeUnit(u: Unit): string {
-  if (u.block) return u.block;
-  let out = `${u.selector} { ${u.property}: ${u.value} }`;
+  let out = u.block ?? `${u.selector} { ${u.property}: ${u.value} }`;
   for (const c of [...u.contexts].reverse()) out = `${c} { ${out} }`;
   return out;
 }
